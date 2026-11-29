@@ -124,6 +124,8 @@ ul.wishes > li {
   margin-bottom: 8px;
 }
 ul.wishes li form { width: 100%; }
+ul.links .muted { margin: -6px 0 0; }
+ul.links input { font-size: .85rem; }
 .wish-body { overflow-wrap: anywhere; }
 .wish-body p { margin: 2px 0; white-space: pre-line; }
 .wish-body a { color: var(--green); }

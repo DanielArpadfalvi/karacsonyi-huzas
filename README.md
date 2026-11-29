@@ -4,7 +4,7 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 
 ## Működés
 
-- Belépés: családi kód, név, saját PIN-kód (az első belépéskor kell megadni).
+- Belépés: mindenki saját meghívó linket kap az admintól; az első belépéskor PIN-kódot ad meg, utána azzal lép be.
 - Az admin veszi fel az embereket, állítja be a párokat (ők nem húzhatják egymást), majd elindítja a sorsolást.
 - Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját.
 - A baba listája mindenkinek megjelenik: egy tételt csak egy ember választhat, egy ember legfeljebb kettőt.
@@ -12,16 +12,21 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 ## Telepítés
 
 1. Supabase SQL Editor: futtasd le a `supabase/schema.sql` fájlt (meglévő projektben is futtatható).
-2. Vedd fel a családi kódot és az első admint:
+2. Vedd fel az első admint és a babát:
 
    ```sql
-   insert into karacsony.settings (family_code) values ('valami-hosszu-kod');
    insert into karacsony.people (name, is_admin) values ('Admin neve', true);
    insert into karacsony.people (name, is_baby) values ('Baba neve', true);
    ```
 
-3. A projekt URL-jét és publishable kulcsát írd a `docs/config.js` fájlba.
-4. GitHub: Settings → Pages → `main` ág, `/docs` mappa.
+3. Kérdezd le az admin linkjének kulcsát, és nyisd meg az oldalt `…/#u=KULCS` címmel:
+
+   ```sql
+   select name, link_key from karacsony.people where is_admin;
+   ```
+
+4. A projekt URL-jét és publishable kulcsát írd a `docs/config.js` fájlba.
+5. GitHub: Settings → Pages → `main` ág, `/docs` mappa.
 
 ## Tudnivalók
 

@@ -8,7 +8,6 @@ create schema if not exists karacsony;
 
 create table if not exists karacsony.settings (
   id           boolean primary key default true check (id),
-  family_code  text not null,
   draw_at      timestamptz
 );
 
@@ -22,6 +21,10 @@ create table if not exists karacsony.people (
   failed_logins int not null default 0,
   locked_until  timestamptz
 );
+
+-- mindenkinek saját, kitalálhatatlan meghívó linkje van
+alter table karacsony.people
+  add column if not exists link_key text not null unique default replace(gen_random_uuid()::text, '-', '');
 
 create table if not exists karacsony.sessions (
   token      text primary key,
@@ -50,6 +53,13 @@ create table if not exists karacsony.assignments (
   revealed_at timestamptz,
   check (giver_id <> receiver_id)
 );
+
+-- korábbi verzió (közös családi kód) eltakarítása
+alter table karacsony.settings drop column if exists family_code;
+drop function if exists public.kari_members(text);
+drop function if exists public.kari_login(text, bigint, text);
+drop function if exists public.kari_admin_set_code(text, text);
+insert into karacsony.settings default values on conflict (id) do nothing;
 
 alter table karacsony.settings    enable row level security;
 alter table karacsony.people      enable row level security;
@@ -133,11 +143,11 @@ begin
 
   if me.is_admin then
     result := result || jsonb_build_object('admin', jsonb_build_object(
-      'familyCode', cfg.family_code,
       'people', (
         select coalesce(jsonb_agg(jsonb_build_object(
                  'id', p.id, 'name', p.name, 'isAdmin', p.is_admin, 'isBaby', p.is_baby,
                  'partnerId', p.partner_id, 'hasPin', p.pin_hash is not null,
+                 'linkKey', case when not p.is_baby then p.link_key end,
                  'wishCount', (select count(*) from wishes w where w.owner_id = p.id),
                  'hasDrawn', exists (select 1 from assignments a
                                       where a.giver_id = p.id and a.revealed_at is not null)
@@ -151,32 +161,24 @@ end $$;
 
 -- ---------- belépés ----------
 
--- Hibát nem dobunk, hanem visszaadunk, hogy a próbálkozás-számláló megmaradjon.
-create or replace function public.kari_members(p_code text) returns jsonb
+create or replace function public.kari_whoami(p_key text) returns jsonb
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare who people;
 begin
-  if not exists (select 1 from settings where lower(family_code) = lower(btrim(p_code))) then
-    perform pg_sleep(1);
-    return jsonb_build_object('error', 'Hibás családi kód.');
-  end if;
-  return jsonb_build_object('members', (
-    select coalesce(jsonb_agg(jsonb_build_object(
-             'id', id, 'name', name, 'hasPin', pin_hash is not null) order by name), '[]'::jsonb)
-      from people where not is_baby));
+  select * into who from people where link_key = p_key and not is_baby;
+  if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
+  return jsonb_build_object('name', who.name, 'hasPin', who.pin_hash is not null);
 end $$;
 
-create or replace function public.kari_login(p_code text, p_person bigint, p_pin text) returns jsonb
+-- Hibát nem dobunk, hanem visszaadunk, hogy a próbálkozás-számláló megmaradjon.
+create or replace function public.kari_login(p_key text, p_pin text) returns jsonb
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
 declare
   who   people;
   tok   text;
 begin
-  if not exists (select 1 from settings where lower(family_code) = lower(btrim(p_code))) then
-    perform pg_sleep(1);
-    return jsonb_build_object('error', 'Hibás családi kód.');
-  end if;
-  select * into who from people where id = p_person and not is_baby for update;
-  if who.id is null then return jsonb_build_object('error', 'Nincs ilyen családtag.'); end if;
+  select * into who from people where link_key = p_key and not is_baby for update;
+  if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
   if who.locked_until > now() then
     return jsonb_build_object('error', 'Túl sok hibás próbálkozás. Várj 15 percet.');
   end if;
@@ -375,13 +377,15 @@ begin
   return state(me);
 end $$;
 
-create or replace function public.kari_admin_set_code(p_token text, p_code text) returns jsonb
+-- Új meghívó link (ha a régi rossz helyre került). A régi link és a belépések megszűnnek.
+create or replace function public.kari_admin_new_link(p_token text, p_id bigint) returns jsonb
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
 declare me people;
 begin
   me := require_admin(p_token);
-  if length(btrim(coalesce(p_code, ''))) < 8 then raise exception 'A családi kód legalább 8 karakter legyen.'; end if;
-  update settings set family_code = btrim(p_code);
+  update people set link_key = replace(gen_random_uuid()::text, '-', '') where id = p_id and not is_baby;
+  delete from sessions where person_id = p_id and token <> p_token;
+  select * into me from people where id = me.id;
   return state(me);
 end $$;
 
@@ -432,8 +436,8 @@ end $$;
 
 revoke execute on all functions in schema karacsony from public;
 grant execute on function
-  public.kari_members(text),
-  public.kari_login(text, bigint, text),
+  public.kari_whoami(text),
+  public.kari_login(text, text),
   public.kari_logout(text),
   public.kari_state(text),
   public.kari_draw(text),
@@ -443,7 +447,9 @@ grant execute on function
   public.kari_admin_save_person(text, bigint, text, bigint, boolean),
   public.kari_admin_delete_person(text, bigint),
   public.kari_admin_reset_pin(text, bigint),
-  public.kari_admin_set_code(text, text),
+  public.kari_admin_new_link(text, bigint),
   public.kari_admin_start_draw(text),
   public.kari_admin_reset_draw(text)
 to anon;
+
+notify pgrst, 'reload schema';

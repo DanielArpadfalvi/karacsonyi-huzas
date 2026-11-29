@@ -7,8 +7,8 @@ const userEl = document.getElementById('user');
 const toastEl = document.getElementById('toast');
 
 const store = {
-  get code() { return localStorage.getItem('kari_code') || ''; },
-  set code(v) { v ? localStorage.setItem('kari_code', v) : localStorage.removeItem('kari_code'); },
+  get key() { return localStorage.getItem('kari_key') || ''; },
+  set key(v) { v ? localStorage.setItem('kari_key', v) : localStorage.removeItem('kari_key'); },
   get token() { return localStorage.getItem('kari_token') || ''; },
   set token(v) { v ? localStorage.setItem('kari_token', v) : localStorage.removeItem('kari_token'); }
 };
@@ -98,73 +98,56 @@ function screen(...children) {
   app.replaceChildren(h('section', { class: 'card narrow' }, ...children));
 }
 
-function showCode(error) {
-  const input = h('input', { type: 'text', required: true, autocomplete: 'off', autocapitalize: 'none', value: store.code });
+function showNoLink(message) {
   screen(
     h('h2', null, 'Üdv a családi húzásban!'),
-    h('form', {
-      onsubmit: e => { e.preventDefault(); store.code = input.value.trim(); showLogin(); }
-    },
-      h('label', null, 'Családi kód', input),
-      error && h('p', { class: 'error' }, error),
-      h('button', { class: 'primary' }, 'Tovább'))
-  );
+    message && h('p', { class: 'error' }, message),
+    h('p', null, 'A belépéshez nyisd meg a saját meghívó linkedet. Ha nincs meg, kérd el újra az admintól.'));
 }
 
+// A meghívó link megmondja, ki vagy; már csak a PIN-kód kell.
 async function showLogin() {
-  if (!store.code) return showCode();
-  let members;
+  if (!store.key) return showNoLink();
+  let who;
   try {
-    ({ members } = await rpc('kari_members', { p_code: store.code }));
+    who = await rpc('kari_whoami', { p_key: store.key });
   } catch (e) {
-    return showCode(e.message);
+    if (e.message === 'LINK') {
+      store.key = '';
+      return showNoLink('Ez a meghívó link már nem érvényes.');
+    }
+    return screen(h('h2', null, 'Nem sikerült betölteni'),
+      h('p', { class: 'error' }, e.message),
+      h('button', { class: 'primary', onclick: showLogin }, 'Újra'));
   }
 
-  const select = h('select', { required: true },
-    h('option', { value: '' }, 'Válaszd ki a neved…'),
-    members.map(m => h('option', { value: m.id }, m.name)));
+  const first = !who.hasPin;
   const pinInput = () => h('input', { type: 'password', inputMode: 'numeric', pattern: '[0-9]{4,6}', maxLength: 6, required: true, autocomplete: 'off' });
   const pin = pinInput();
-  const pin2 = pinInput();
-  const pinLabel = h('span', null, 'PIN-kód');
-  const hint = h('p', { class: 'muted', hidden: true }, 'Első belépés: találj ki egy 4–6 számjegyű PIN-kódot, és jegyezd meg.');
-  const repeat = h('label', { hidden: true }, 'PIN-kód még egyszer', pin2);
-  pin2.required = false;
-
-  const isNew = () => {
-    const m = members.find(x => String(x.id) === select.value);
-    return Boolean(m && !m.hasPin);
-  };
-  select.addEventListener('change', () => {
-    const first = isNew();
-    hint.hidden = repeat.hidden = !first;
-    pin2.required = first;
-    pinLabel.textContent = first ? 'Új PIN-kód' : 'PIN-kód';
-  });
+  const pin2 = first ? pinInput() : null;
 
   screen(
-    h('h2', null, 'Ki vagy?'),
+    h('h2', null, `Szia, ${who.name}!`),
     h('form', {
       onsubmit: async e => {
         e.preventDefault();
-        if (isNew() && pin.value !== pin2.value) return toast('A két PIN-kód nem egyezik.');
+        if (first && pin.value !== pin2.value) return toast('A két PIN-kód nem egyezik.');
         try {
-          const { token } = await rpc('kari_login', { p_code: store.code, p_person: Number(select.value), p_pin: pin.value });
+          const { token } = await rpc('kari_login', { p_key: store.key, p_pin: pin.value });
           store.token = token;
           tab = 'draw';
           await refresh();
         } catch (err) {
           toast(err.message);
-          pin.value = pin2.value = '';
+          pin.value = '';
+          if (pin2) pin2.value = '';
         }
       }
     },
-      h('label', null, 'Név', select),
-      hint,
-      h('label', null, pinLabel, pin),
-      repeat,
-      h('button', { class: 'primary' }, 'Belépés')),
-    h('button', { class: 'link', onclick: () => { store.code = ''; showCode(); } }, 'Másik családi kód')
+      first && h('p', { class: 'muted' }, 'Első belépés: találj ki egy 4–6 számjegyű PIN-kódot, és jegyezd meg. Legközelebb ezzel lépsz be.'),
+      h('label', null, first ? 'Új PIN-kód' : 'PIN-kód', pin),
+      first && h('label', null, 'PIN-kód még egyszer', pin2),
+      h('button', { class: 'primary' }, 'Belépés'))
   );
 }
 
@@ -310,14 +293,57 @@ function personRow(p, people, started) {
         }, 'Törlés'))));
 }
 
+function inviteLink(key) {
+  return `${location.origin}${location.pathname}#u=${key}`;
+}
+
+// A vágólap nem minden böngészőben engedélyezett, ezért van tartalék megoldás is.
+async function copyFrom(input) {
+  try {
+    await navigator.clipboard.writeText(input.value);
+    return toast('Link a vágólapon.');
+  } catch { /* jön a tartalék */ }
+  input.focus();
+  input.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* marad a kézi másolás */ }
+  toast(ok ? 'Link a vágólapon.' : 'Kijelöltem a linket, másold ki kézzel.');
+}
+
+function linkRow(p) {
+  const input = h('input', { type: 'text', readOnly: true, value: inviteLink(p.linkKey), 'aria-label': `${p.name} linkje`, onfocus: e => e.target.select() });
+  return h('li', null,
+    h('strong', null, p.name),
+    h('span', { class: 'muted' }, p.hasPin ? 'Már belépett' : 'Még nem lépett be'),
+    input,
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => copyFrom(input) }, 'Link másolása'),
+      h('button', {
+        onclick: async () => {
+          if (!confirm(`Új linket generálsz neki: ${p.name}? A régi link nem fog működni.`)) return;
+          if (await act('kari_admin_new_link', { p_id: p.id })) {
+            if (p.id === state.me.id) {
+              store.key = state.admin.people.find(x => x.id === p.id).linkKey;
+              history.replaceState(null, '', inviteLink(store.key));
+            }
+            toast('Elkészült az új link.');
+          }
+        }
+      }, 'Új link')));
+}
+
 function adminView() {
   const { admin, drawStarted, baby } = state;
   const people = admin.people;
   const newName = h('input', { type: 'text', required: true, maxLength: 40 });
-  const code = h('input', { type: 'text', required: true, minLength: 8, value: admin.familyCode });
   const babyName = h('input', { type: 'text', required: true, maxLength: 40, value: baby?.name || '' });
 
   return [
+    h('section', { class: 'card' },
+      h('h2', null, '🔗 Meghívó linkek'),
+      h('p', { class: 'muted' }, 'Mindenkinek a saját linkjét küldd el, és csak neki: a link mondja meg, ki lép be.'),
+      h('ul', { class: 'wishes links' }, people.filter(p => !p.isBaby).map(linkRow))),
+
     h('section', { class: 'card' },
       h('h2', null, 'Sorsolás'),
       drawStarted
@@ -353,26 +379,7 @@ function adminView() {
           act('kari_admin_save_person', { p_id: baby.id, p_name: babyName.value, p_partner: null, p_is_admin: false });
         }
       }, h('label', null, 'A baba neve', babyName), h('button', null, 'Átnevezés')),
-      editableList(baby.wishes, true)),
-
-    h('section', { class: 'card' },
-      h('h2', null, 'Családi kód'),
-      h('form', {
-        class: 'inline',
-        onsubmit: async e => {
-          e.preventDefault();
-          if (await act('kari_admin_set_code', { p_code: code.value })) {
-            store.code = code.value.trim();
-            toast('Elmentve.');
-          }
-        }
-      }, h('label', null, 'Ezt küldd el a családnak az oldal linkjével', code), h('button', null, 'Mentés')),
-      h('button', {
-        onclick: () => {
-          const link = `${location.origin}${location.pathname}#kod=${encodeURIComponent(admin.familyCode)}`;
-          navigator.clipboard.writeText(link).then(() => toast('Meghívó link a vágólapon.'), () => prompt('Meghívó link:', link));
-        }
-      }, 'Meghívó link másolása'))
+      editableList(baby.wishes, true))
   ];
 }
 
@@ -403,14 +410,22 @@ function start() {
     return screen(h('h2', null, 'Még nincs beállítva'),
       h('p', null, 'Írd be a Supabase projekt címét és publishable kulcsát a config.js fájlba.'));
   }
-  // meghívó link: #kod=...
-  const match = location.hash.match(/^#kod=(.+)$/);
-  if (match) {
-    store.code = decodeURIComponent(match[1]);
-    history.replaceState(null, '', location.pathname + location.search);
+  localStorage.removeItem('kari_code'); // korábbi verzió maradványa
+  // Meghívó link: #u=... (a címsorban marad, így könyvjelzőzhető)
+  const match = location.hash.match(/^#u=([0-9a-f]+)$/);
+  if (match && match[1] !== store.key) {
+    // új vagy másik ember linkje ugyanazon az eszközön: az előző belépés megszűnik
+    store.key = match[1];
+    store.token = '';
   }
-  if (store.token) refresh().then(() => { if (!state) showLogin(); });
+  state = null;
+  if (store.token) refresh().then(() => { if (!state && store.token) showRetry(); });
   else showLogin();
+}
+
+function showRetry() {
+  screen(h('h2', null, 'Nem sikerült betölteni'),
+    h('button', { class: 'primary', onclick: start }, 'Újra'));
 }
 
 // ha valaki visszatér az oldalra, frissítjük a foglalásokat (gépelés közben nem)
@@ -420,6 +435,6 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ha a meghívó linket egy már nyitott oldalon nyitják meg
-window.addEventListener('hashchange', () => { if (location.hash.startsWith('#kod=')) start(); });
+window.addEventListener('hashchange', () => { if (location.hash.startsWith('#u=')) start(); });
 
 start();
