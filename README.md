@@ -10,6 +10,7 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 - Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját.
 - Ha a kihúzott ember új kívánságot vesz fel, az ajándékozója jelzést kap az appban.
 - Telepíthető a telefon kezdőképernyőjére; kérésre push értesítést küld (iPhone-on csak telepítve, iOS 16.4-től).
+- Kívánsághoz kép is feltölthető (a böngésző lekicsinyíti, az adatbázisban tárolódik).
 - A baba listája mindenkinek megjelenik: egy ember legfeljebb kettőt választhat; egy tételt csak egy ember, kivéve ha az admin többek számára is megnyitja.
 
 - Elfelejtett PIN: a családtag kérést küld, az admin hagyja jóvá. Az admin az appban kap róla jelzést (a nyitott oldal fél percenként ellenőrzi).

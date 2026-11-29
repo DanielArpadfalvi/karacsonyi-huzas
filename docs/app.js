@@ -115,6 +115,7 @@ async function refresh() {
 function screen(...children) {
   state = null;
   freshWishes.clear();
+  imageCache.clear();
   tabsEl.hidden = true;
   noticeEl.hidden = true;
   userEl.replaceChildren();
@@ -247,12 +248,107 @@ async function logout() {
 
 // ---------- kívánságok ----------
 
+// ---------- képek ----------
+
+const imageCache = new Map();
+
+function loadImage(w) {
+  const key = `${w.id}:${w.image}`;
+  if (!imageCache.has(key)) {
+    const request = rpc('kari_image', { p_token: store.token, p_wish: w.id }).then(r => r.data);
+    request.catch(() => imageCache.delete(key));
+    imageCache.set(key, request);
+  }
+  return imageCache.get(key);
+}
+
+function showLightbox(src, title) {
+  const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  const box = h('div', { class: 'lightbox', role: 'dialog', 'aria-label': title, onclick: close },
+    h('img', { src, alt: title }),
+    h('button', { 'aria-label': 'Bezárás' }, '✕'));
+  document.addEventListener('keydown', onKey);
+  document.body.append(box);
+  box.querySelector('button').focus();
+}
+
+function wishImage(w) {
+  const img = h('img', { alt: w.title });
+  const button = h('button', {
+    type: 'button', class: 'thumb', title: 'Nagyítás',
+    onclick: () => img.src && showLightbox(img.src, w.title)
+  }, img);
+  loadImage(w).then(data => { if (data) img.src = data; else button.remove(); }, () => button.remove());
+  return button;
+}
+
+// A telefonos fotót a feltöltés előtt lekicsinyítjük.
+async function shrinkImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    for (const [size, quality] of [[1200, 0.8], [1000, 0.7], [800, 0.6], [600, 0.55]]) {
+      const scale = Math.min(1, size / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = h('canvas', {
+        width: Math.max(1, Math.round(img.naturalWidth * scale)),
+        height: Math.max(1, Math.round(img.naturalHeight * scale))
+      });
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; // az átlátszó részek ne legyenek feketék
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL('image/jpeg', quality);
+      if (data.length <= 500000) return data;
+    }
+    throw new Error('too large');
+  } catch {
+    throw new Error('Ezt a képet nem sikerült beolvasni. Próbálj egy másikat.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// null: a kép marad; '': törlés; egyébként az új kép
+function imagePicker(wish) {
+  let value = null;
+  let pending = Promise.resolve();
+  const preview = h('div', { class: 'preview' });
+  const remove = h('button', { type: 'button', class: 'small danger', hidden: !wish?.image }, 'Kép eltávolítása');
+  const input = h('input', { type: 'file', accept: 'image/*' });
+  if (wish?.image) preview.append(wishImage(wish));
+
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    if (!file) return;
+    pending = shrinkImage(file).then(data => {
+      value = data;
+      preview.replaceChildren(h('img', { src: data, alt: 'A kiválasztott kép' }));
+      remove.hidden = false;
+    }, e => { input.value = ''; toast(e.message); });
+  });
+  remove.addEventListener('click', () => {
+    value = wish?.image ? '' : null;
+    input.value = '';
+    preview.replaceChildren();
+    remove.hidden = true;
+  });
+
+  return {
+    element: h('div', { class: 'image-field' }, h('label', null, 'Kép (nem kötelező)', input), preview, remove),
+    get: async () => { await pending; return value; }
+  };
+}
+
 function wishBody(w) {
   const safeUrl = w.url && /^https?:\/\//i.test(w.url) ? w.url : null;
   return h('div', { class: 'wish-body' },
     h('strong', null, w.title),
     w.multi && h('span', { class: 'tag' }, '👥 Többen is választhatják'),
     w.note && h('p', null, w.note),
+    w.image && wishImage(w),
     safeUrl && h('a', { class: 'chip', href: safeUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Megnézem ↗'));
 }
 
@@ -261,15 +357,21 @@ function wishForm(forBaby, wish, onDone) {
   const url = h('input', { type: 'text', maxLength: 1000, value: wish?.url || '', placeholder: 'https://…', inputMode: 'url' });
   const note = h('textarea', { maxLength: 500, rows: 2, value: wish?.note || '', placeholder: 'méret, szín, bolt…' });
   const multi = forBaby && h('input', { type: 'checkbox', checked: Boolean(wish?.multi) });
+  const picture = imagePicker(wish);
+  let saving = false;
   return h('form', {
     class: 'wish-form',
     onsubmit: async e => {
       e.preventDefault();
+      if (saving) return;
+      saving = true;
       const ok = await act('kari_save_wish', {
         p_id: wish?.id ?? null, p_for_baby: forBaby,
         p_title: title.value, p_url: url.value, p_note: note.value,
-        p_multi: forBaby ? multi.checked : false
+        p_multi: forBaby ? multi.checked : false,
+        p_image: await picture.get()
       });
+      saving = false;
       if (ok) toast('Elmentve.');
     }
   },
@@ -277,6 +379,7 @@ function wishForm(forBaby, wish, onDone) {
     h('label', null, forBaby ? 'Mit szeretne?' : 'Mit szeretnél?', title),
     h('label', null, 'Link (nem kötelező)', url),
     h('label', null, 'Megjegyzés (nem kötelező)', note),
+    picture.element,
     multi && h('label', { class: 'check' }, multi, 'Többen is választhatják'),
     h('div', { class: 'row' },
       h('button', { class: 'primary' }, wish ? 'Mentés' : 'Hozzáadás'),
@@ -732,7 +835,8 @@ function render() {
   markSeen();
 }
 
-const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')
+  || [...document.querySelectorAll('input[type=file]')].some(input => input.files.length);
 
 // A nyitott oldalon magától megjelenik az új kívánság és (az adminnak) az új PIN-kérés.
 async function checkUpdates() {

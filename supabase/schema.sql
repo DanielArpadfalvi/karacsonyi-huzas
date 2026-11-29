@@ -68,6 +68,16 @@ create table if not exists karacsony.wishes (
 -- a baba listáján egyes tételeket többen is választhatnak
 alter table karacsony.wishes add column if not exists multi boolean not null default false;
 
+-- kívánsághoz feltöltött (a böngészőben lekicsinyített) kép; külön táblában,
+-- hogy a gyakran lekért állapot kicsi maradjon
+create sequence if not exists karacsony.image_seq;
+create table if not exists karacsony.wish_images (
+  wish_id bigint primary key references karacsony.wishes(id) on delete cascade,
+  data    text not null,
+  version bigint not null default nextval('karacsony.image_seq')
+);
+alter table karacsony.wish_images enable row level security;
+
 -- A baba listájának foglalásai
 create table if not exists karacsony.claims (
   wish_id  bigint not null references karacsony.wishes(id) on delete cascade,
@@ -144,10 +154,15 @@ begin
   return me;
 end $$;
 
+create or replace function karacsony.image_version(p_wish bigint) returns bigint
+language sql stable set search_path = karacsony, public as $$
+  select version from wish_images where wish_id = p_wish
+$$;
+
 create or replace function karacsony.wishes_json(p_owner bigint) returns jsonb
 language sql stable set search_path = karacsony, public as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-           'id', id, 'title', title, 'url', url, 'note', note) order by id), '[]'::jsonb)
+           'id', id, 'title', title, 'url', url, 'note', note, 'image', image_version(id)) order by id), '[]'::jsonb)
     from wishes where owner_id = p_owner
 $$;
 
@@ -177,7 +192,7 @@ begin
     result := jsonb_set(result, '{target}', (
       select jsonb_build_object('name', p.name, 'wishes', (
                select coalesce(jsonb_agg(jsonb_build_object(
-                        'id', w.id, 'title', w.title, 'url', w.url, 'note', w.note,
+                        'id', w.id, 'title', w.title, 'url', w.url, 'note', w.note, 'image', image_version(w.id),
                         'isNew', w.id > coalesce(mine.seen_wish_id, 0)) order by w.id), '[]'::jsonb)
                  from wishes w where w.owner_id = p.id))
         from people p where p.id = mine.receiver_id));
@@ -191,7 +206,7 @@ begin
       'maxCount', 2,
       'wishes', (
         select coalesce(jsonb_agg(jsonb_build_object(
-                 'id', w.id, 'title', w.title, 'url', w.url, 'note', w.note,
+                 'id', w.id, 'title', w.title, 'url', w.url, 'note', w.note, 'image', image_version(w.id),
                  'multi', w.multi,
                  'claimed', not w.multi and c.total > 0,   -- már nem választható
                  'others', c.total - c.mine,               -- neveket nem adunk ki
@@ -351,13 +366,16 @@ begin
 end $$;
 
 drop function if exists public.kari_save_wish(text, bigint, boolean, text, text, text);
+drop function if exists public.kari_save_wish(text, bigint, boolean, text, text, text, boolean);
 create or replace function public.kari_save_wish(
   p_token text, p_id bigint, p_for_baby boolean, p_title text, p_url text, p_note text,
-  p_multi boolean default null) returns jsonb
+  p_multi boolean default null,
+  p_image text default null) returns jsonb  -- null: marad, '': törlés, egyébként új kép
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
 declare
   me    people;
   owner bigint;
+  v_id  bigint := p_id;
   v_title text := btrim(coalesce(p_title, ''));
   v_url   text := nullif(btrim(coalesce(p_url, '')), '');
   v_note  text := nullif(btrim(coalesce(p_note, '')), '');
@@ -374,13 +392,17 @@ begin
   if v_url is not null and v_url !~* '^https?://' then v_url := 'https://' || v_url; end if;
   if length(v_url) > 1000 then raise exception 'Túl hosszú a link.'; end if;
   if length(v_note) > 500 then raise exception 'A megjegyzés legfeljebb 500 karakter.'; end if;
+  if p_image <> '' and (length(p_image) > 700000 or p_image !~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$') then
+    raise exception 'A képet nem sikerült feldolgozni (túl nagy vagy hibás).';
+  end if;
 
   if p_id is null then
     if (select count(*) from wishes where owner_id = owner) >= 50 then
       raise exception 'Egy listán legfeljebb 50 tétel lehet.';
     end if;
     insert into wishes (owner_id, title, url, note, multi)
-    values (owner, v_title, v_url, v_note, p_for_baby and coalesce(p_multi, false));
+    values (owner, v_title, v_url, v_note, p_for_baby and coalesce(p_multi, false))
+    returning id into v_id;
   else
     perform 1 from wishes where id = p_id and owner_id = owner for update;
     if not found then raise exception 'Ez a tétel már nem létezik.'; end if;
@@ -390,6 +412,12 @@ begin
     update wishes set title = v_title, url = v_url, note = v_note,
                       multi = p_for_baby and coalesce(p_multi, multi)
      where id = p_id;
+  end if;
+  if p_image = '' then
+    delete from wish_images where wish_id = v_id;
+  elsif p_image is not null then
+    insert into wish_images (wish_id, data) values (v_id, p_image)
+    on conflict (wish_id) do update set data = excluded.data, version = nextval('image_seq');
   end if;
   return state(me);
 end $$;
@@ -404,6 +432,22 @@ begin
      and (w.owner_id = me.id
           or (me.is_admin and exists (select 1 from people p where p.id = w.owner_id and p.is_baby)));
   return state(me);
+end $$;
+
+-- Kép csak ahhoz a tételhez kérhető, amit a kérő amúgy is lát.
+create or replace function public.kari_image(p_token text, p_wish bigint) returns jsonb
+language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare me people;
+begin
+  me := auth(p_token);
+  return jsonb_build_object('data', (
+    select i.data from wish_images i
+      join wishes w on w.id = i.wish_id
+      join people o on o.id = w.owner_id
+     where i.wish_id = p_wish
+       and (o.id = me.id or o.is_baby or exists (
+             select 1 from assignments a
+              where a.giver_id = me.id and a.receiver_id = o.id and a.revealed_at is not null))));
 end $$;
 
 -- A baba listája: egy ember legfeljebb kettőt választhat; egy tételt egy ember,
@@ -599,7 +643,8 @@ grant execute on function
   public.kari_state(text),
   public.kari_draw(text),
   public.kari_seen(text, bigint),
-  public.kari_save_wish(text, bigint, boolean, text, text, text, boolean),
+  public.kari_save_wish(text, bigint, boolean, text, text, text, boolean, text),
+  public.kari_image(text, bigint),
   public.kari_delete_wish(text, bigint),
   public.kari_claim(text, bigint, boolean),
   public.kari_admin_save_person(text, bigint, text, bigint, boolean),
