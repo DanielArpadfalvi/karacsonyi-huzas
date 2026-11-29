@@ -30,6 +30,8 @@ alter table karacsony.people
 alter table karacsony.people add column if not exists reset_requested_at timestamptz;
 -- admin által törölt PIN után eddig adható meg új a főoldalról is
 alter table karacsony.people add column if not exists pin_setup_until timestamptz;
+-- a PIN hossza, hogy a belépés az utolsó számjegynél magától elinduljon
+alter table karacsony.people add column if not exists pin_length smallint;
 
 create table if not exists karacsony.sessions (
   token      text primary key,
@@ -196,6 +198,7 @@ begin
   if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
   return jsonb_build_object('name', who.name, 'hasPin', who.pin_hash is not null,
     'isAdmin', who.is_admin, 'resetPending', who.reset_requested_at is not null,
+    'pinLength', case when who.pin_hash is not null then who.pin_length end,
     -- PIN-t először csak a személyes linkkel lehet megadni
     'needsLink', who.pin_hash is null and p_key like 'id:%'
                  and coalesce(who.pin_setup_until < now(), true));
@@ -246,7 +249,8 @@ begin
   end if;
 
   -- sikeres belépés: a korábbi PIN-kérés tárgytalan
-  update people set failed_logins = 0, locked_until = null, reset_requested_at = null where id = who.id;
+  update people set failed_logins = 0, locked_until = null, reset_requested_at = null,
+                    pin_length = length(p_pin) where id = who.id;
   delete from sessions where expires_at < now();
   tok := encode(gen_random_bytes(32), 'hex');
   insert into sessions values (tok, who.id, now() + interval '60 days');

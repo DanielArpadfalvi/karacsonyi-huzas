@@ -189,6 +189,14 @@ async function showLogin() {
     }
   };
 
+  let sending = false;
+  // Ha ismert a PIN hossza, az utolsó számjegy után magától belépünk.
+  if (!first) {
+    pin.addEventListener('input', () => {
+      if (pin.value.length === (who.pinLength || 6) && /^[0-9]+$/.test(pin.value)) pin.form.requestSubmit();
+    });
+  }
+
   screen(
     hero('🎁', `Szia, ${who.name}!`, first
       ? 'Első belépés: találj ki egy 4–6 számjegyű PIN-kódot, és jegyezd meg. Legközelebb ezzel lépsz be.'
@@ -200,6 +208,8 @@ async function showLogin() {
       onsubmit: async e => {
         e.preventDefault();
         if (first && pin.value !== pin2.value) return toast('A két PIN-kód nem egyezik.');
+        if (sending) return;
+        sending = true;
         try {
           const { token } = await rpc('kari_login', { p_key: store.key, p_pin: pin.value });
           store.token = token;
@@ -209,6 +219,9 @@ async function showLogin() {
           toast(err.message);
           pin.value = '';
           if (pin2) pin2.value = '';
+          pin.focus();
+        } finally {
+          sending = false;
         }
       }
     },
@@ -218,6 +231,7 @@ async function showLogin() {
     !first && !who.resetPending && h('button', { class: 'link', onclick: forgot }, 'Elfelejtettem a PIN-kódom'),
     back
   );
+  pin.focus();
 }
 
 async function logout() {
