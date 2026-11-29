@@ -277,7 +277,7 @@ function wishForm(forBaby, wish, onDone) {
 function editableList(wishes, forBaby) {
   return [
     wishes.length === 0
-      ? empty('📭', 'Még üres a lista.')
+      ? empty('📋', 'Még üres a lista.')
       : h('ul', { class: 'items' }, wishes.map(w => {
           const li = h('li', null, wishBody(w), h('div', { class: 'row actions' },
             h('button', { class: 'small', onclick: () => li.replaceChildren(wishForm(forBaby, w, render)) }, 'Szerkesztés'),
