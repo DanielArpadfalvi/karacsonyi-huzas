@@ -8,6 +8,7 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
   A nevek listája a főoldalon bárkinek látszik, aki ismeri a címet; a hibás PIN-ek zárolnak.
 - Az admin veszi fel az embereket, állítja be a párokat (ők nem húzhatják egymást), majd elindítja a sorsolást.
 - Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját.
+- Ha a kihúzott ember új kívánságot vesz fel, az ajándékozója jelzést kap az appban.
 - A baba listája mindenkinek megjelenik: egy tételt csak egy ember választhat, egy ember legfeljebb kettőt.
 
 - Elfelejtett PIN: a családtag kérést küld, az admin hagyja jóvá. Az admin az appban kap róla jelzést (a nyitott oldal fél percenként ellenőrzi).

@@ -138,13 +138,13 @@ nav button[aria-current="page"] { background: var(--green); color: #fff; font-we
 }
 
 header, nav, #notice { z-index: 1; }
+#notice .row { justify-content: center; }
 #notice {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
   gap: 10px;
+  text-align: center;
   width: calc(100% - 24px);
   max-width: 560px;
   margin: 14px auto 0;
@@ -313,6 +313,8 @@ li.taken .chip { background: #e2e0dc; color: #6f716b; }
 
 .badge { padding: 4px 12px; border-radius: 999px; background: var(--green); color: #fff; font-size: .83rem; font-weight: 600; }
 .badge.grey { background: #8f928c; }
+.badge.new { display: inline-block; margin-bottom: 6px; background: var(--red); letter-spacing: .08em; }
+ul.items > li.new { border-color: var(--gold); background: var(--gold-soft); }
 
 .slots { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .slot {

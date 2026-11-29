@@ -20,6 +20,7 @@ let tab = 'draw';
 let busy = false;
 let revealing = false; // fut vagy még látszik a húzás animációja
 const openPeople = new Set(); // az adminban lenyitott személyek
+const freshWishes = new Set(); // e látogatás alatt érkezett tételek („ÚJ” címke)
 
 // ---------- segédek ----------
 
@@ -112,6 +113,7 @@ async function refresh() {
 
 function screen(...children) {
   state = null;
+  freshWishes.clear();
   tabsEl.hidden = true;
   noticeEl.hidden = true;
   userEl.replaceChildren();
@@ -376,7 +378,7 @@ const demoData = () => ({
     wishes: [
       { title: 'Meleg gyapjúzokni', note: '42-es, lehetőleg piros' },
       { title: 'Társasjáték', note: '2–4 fős, nem túl hosszú', url: 'https://example.com/tarsasjatek' },
-      { title: 'Forró csoki válogatás' }
+      { title: 'Forró csoki válogatás', isNew: true }
     ]
   },
   baby: {
@@ -427,7 +429,10 @@ function targetView(target) {
       avatar(target.name, 'large'),
       h('div', null, h('small', null, 'Te ajándékozod'), h('h2', null, target.name))),
     target.wishes.length
-      ? h('ul', { class: 'items' }, target.wishes.map(w => h('li', null, wishBody(w))))
+      ? h('ul', { class: 'items' }, target.wishes.map(w => {
+          const isNew = w.isNew || freshWishes.has(w.id);
+          return h('li', { class: isNew ? 'new' : '' }, isNew && h('span', { class: 'badge new' }, 'ÚJ'), wishBody(w));
+        }))
       : empty('🕯️', `${target.name} még nem írt fel semmit. Nézz vissza később!`));
 }
 
@@ -668,13 +673,39 @@ function renderChrome() {
     onclick: () => { goTab(id); refresh(); }
   },
     h('span', { 'aria-hidden': 'true' }, icon), label,
-    id === 'admin' && waiting.length > 0 && h('span', { class: 'count', title: 'PIN-törlési kérés' }, String(waiting.length)))));
+    id === 'admin' && waiting.length > 0 && h('span', { class: 'count', title: 'PIN-törlési kérés' }, String(waiting.length)),
+    id === 'draw' && newWishes().length > 0 && h('span', { class: 'count', title: 'Új kívánság' }, String(newWishes().length)))));
 
-  noticeEl.hidden = tab === 'admin' || waiting.length === 0;
-  noticeEl.replaceChildren(...(noticeEl.hidden ? [] : [
-    h('span', null, `🔔 ${waiting.map(p => p.name).join(', ')} elfelejtette a PIN-kódját.`),
-    h('button', { class: 'small primary', onclick: () => goTab('admin') }, 'Megnézem')
-  ]));
+  const news = newWishes().length;
+  const lines = [];
+  // a nevet szándékosan nem írjuk ki: valaki ráláthat a képernyőre
+  if (news && tab !== 'draw') {
+    lines.push(['🎁 Akit ajándékozol, új kívánságot vett fel.', 'draw']);
+  }
+  if (waiting.length && tab !== 'admin') {
+    lines.push([`🔔 ${waiting.map(p => p.name).join(', ')} elfelejtette a PIN-kódját.`, 'admin']);
+  }
+  noticeEl.hidden = lines.length === 0;
+  noticeEl.replaceChildren(...lines.map(([text, target]) => h('div', { class: 'row' },
+    h('span', null, text),
+    h('button', { class: 'small primary', onclick: () => goTab(target) }, 'Megnézem'))));
+}
+
+const newWishes = () => state?.target?.wishes.filter(w => w.isNew) || [];
+
+// Ha a lista a képernyőn van, a szerveren látottnak jelöljük (a címke még megmarad).
+async function markSeen() {
+  const fresh = newWishes();
+  if (!fresh.length || tab !== 'draw' || document.hidden) return;
+  fresh.forEach(w => freshWishes.add(w.id));
+  const token = store.token;
+  try {
+    const next = await rpc('kari_seen', { p_token: token, p_wish: Math.max(...fresh.map(w => w.id)) });
+    if (state && !busy && token === store.token) {
+      state = next;
+      renderChrome();
+    }
+  } catch { /* legközelebb újra megpróbáljuk */ }
 }
 
 function render() {
@@ -687,13 +718,14 @@ function render() {
     : tab === 'admin' ? adminView()
     : h('div', { class: 'columns' }, targetCard(), babyCard());
   app.replaceChildren(...[view].flat().filter(Boolean));
+  markSeen();
 }
 
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
 
-// Az admin nyitott oldalán magától megjelenik az új PIN-kérés.
-async function checkRequests() {
-  if (!state?.admin || busy || revealing || document.hidden) return;
+// A nyitott oldalon magától megjelenik az új kívánság és (az adminnak) az új PIN-kérés.
+async function checkUpdates() {
+  if (!state || busy || revealing || document.hidden) return;
   const token = store.token;
   let next;
   try {
@@ -701,14 +733,22 @@ async function checkRequests() {
   } catch {
     return; // a háttérben futó ellenőrzés nem zavar hibaüzenettel
   }
-  if (!state || busy || token !== store.token) return;
-  const before = pendingRequests().map(p => p.id);
+  if (!state || busy || revealing || token !== store.token) return;
+
+  const ids = list => list.map(x => x.id).join();
+  const requestsBefore = pendingRequests();
+  const newsBefore = newWishes().map(w => w.id);
+  const listsBefore = JSON.stringify([state.target, state.baby]);
   state = next;
-  const now = pendingRequests();
-  if (now.map(p => p.id).join() === before.join()) return;
-  const fresh = now.filter(p => !before.includes(p.id));
-  if (fresh.length) toast(`🔔 Új PIN-kérés: ${fresh.map(p => p.name).join(', ')}`);
-  if (tab === 'admin' && !typing()) render();
+
+  const freshRequests = pendingRequests().filter(p => !requestsBefore.some(x => x.id === p.id));
+  const freshWish = newWishes().some(w => !newsBefore.includes(w.id));
+  if (freshRequests.length) toast(`🔔 Új PIN-kérés: ${freshRequests.map(p => p.name).join(', ')}`);
+  else if (freshWish) toast('🎁 Új kívánság érkezett!');
+
+  const changed = (tab === 'draw' && listsBefore !== JSON.stringify([state.target, state.baby]))
+    || (tab === 'admin' && ids(requestsBefore) !== ids(pendingRequests()));
+  if (changed && !typing()) render();
   else renderChrome();
 }
 
@@ -756,7 +796,7 @@ function showRetry() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state && tab !== 'mine' && !revealing && !typing()) refresh();
 });
-setInterval(checkRequests, 30000);
+setInterval(checkUpdates, 30000);
 
 // ha a meghívó linket egy már nyitott oldalon nyitják meg
 window.addEventListener('hashchange', () => { if (/^#(u=|demo$|demo-utana$)/.test(location.hash)) start(); });

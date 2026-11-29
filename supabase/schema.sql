@@ -61,6 +61,17 @@ create table if not exists karacsony.assignments (
   check (giver_id <> receiver_id)
 );
 
+-- a kihúzott ember listájából eddig látott legutolsó tétel (az újabbakról jelzés megy)
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'karacsony' and table_name = 'assignments' and column_name = 'seen_wish_id') then
+    alter table karacsony.assignments add column seen_wish_id bigint;
+    update karacsony.assignments a
+       set seen_wish_id = coalesce((select max(id) from karacsony.wishes w where w.owner_id = a.receiver_id), 0)
+     where a.revealed_at is not null;
+  end if;
+end $$;
+
 -- korábbi verzió (közös családi kód) eltakarítása
 alter table karacsony.settings drop column if exists family_code;
 drop function if exists public.kari_members(text);
@@ -134,8 +145,12 @@ begin
 
   if mine.revealed_at is not null then
     result := jsonb_set(result, '{target}', (
-      select jsonb_build_object('name', name, 'wishes', wishes_json(id))
-        from people where id = mine.receiver_id));
+      select jsonb_build_object('name', p.name, 'wishes', (
+               select coalesce(jsonb_agg(jsonb_build_object(
+                        'id', w.id, 'title', w.title, 'url', w.url, 'note', w.note,
+                        'isNew', w.id > coalesce(mine.seen_wish_id, 0)) order by w.id), '[]'::jsonb)
+                 from wishes w where w.owner_id = p.id))
+        from people p where p.id = mine.receiver_id));
   end if;
 
   if baby.id is not null then
@@ -277,8 +292,26 @@ language plpgsql security definer set search_path = karacsony, public, extension
 declare me people;
 begin
   me := auth(p_token);
-  update assignments set revealed_at = coalesce(revealed_at, now()) where giver_id = me.id;
+  -- húzáskor a teljes listát látja, az még nem „új”
+  update assignments a
+     set revealed_at  = coalesce(revealed_at, now()),
+         seen_wish_id = coalesce(seen_wish_id,
+           (select coalesce(max(id), 0) from wishes w where w.owner_id = a.receiver_id))
+   where a.giver_id = me.id;
   if not found then raise exception 'A sorsolás még nem indult el.'; end if;
+  return state(me);
+end $$;
+
+-- A megjelenített tételeket látottnak jelöli.
+create or replace function public.kari_seen(p_token text, p_wish bigint) returns jsonb
+language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare me people;
+begin
+  me := auth(p_token);
+  update assignments a
+     set seen_wish_id = greatest(coalesce(seen_wish_id, 0), least(p_wish,
+           (select coalesce(max(id), 0) from wishes w where w.owner_id = a.receiver_id)))
+   where a.giver_id = me.id and a.revealed_at is not null;
   return state(me);
 end $$;
 
@@ -507,6 +540,7 @@ grant execute on function
   public.kari_logout(text),
   public.kari_state(text),
   public.kari_draw(text),
+  public.kari_seen(text, bigint),
   public.kari_save_wish(text, bigint, boolean, text, text, text),
   public.kari_delete_wish(text, bigint),
   public.kari_claim(text, bigint, boolean),
