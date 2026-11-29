@@ -103,6 +103,7 @@ async function refresh() {
   try {
     state = await rpc('kari_state', { p_token: store.token });
     render();
+    updatePush();
   } catch (e) {
     if (e.message === 'SESSION') { store.token = ''; showLogin(); }
     else toast(e.message);
@@ -237,6 +238,8 @@ async function showLogin() {
 }
 
 async function logout() {
+  await disablePush(true);
+  pushState = 'unknown';
   try { await rpc('kari_logout', { p_token: store.token }); } catch { /* kilépünk akkor is */ }
   store.token = '';
   showLogin();
@@ -445,7 +448,7 @@ function babyView(baby, onClaim) {
   if (!baby) return null;
   const full = baby.myCount >= baby.maxCount;
   return h('section', { class: 'card baby' },
-    cardHead('👶', `${baby.name} kívánságai`, `Neki mindenki vehet legfeljebb ${baby.maxCount} dolgot.`),
+    cardHead('👶', `${baby.name} kívánságai`, `Neki mindenki legfeljebb ${baby.maxCount} dolgot vehet.`),
     h('div', { class: 'slots' },
       Array.from({ length: baby.maxCount }, (_, i) => h('span', { class: i < baby.myCount ? 'slot on' : 'slot' }, i < baby.myCount ? '✓' : String(i + 1))),
       h('span', { class: 'muted' }, `Választottál: ${baby.myCount}/${baby.maxCount}`)),
@@ -517,7 +520,7 @@ function drawAdmin() {
   return h('section', { class: 'card' },
     cardHead('🎲', 'Sorsolás', drawStarted
       ? `Elindult. Eddig húzott: ${done} / ${players.length}.`
-      : 'Előbb vegyél fel mindenkit és állítsd be a párokat, utána indítsd el.'),
+      : 'Előbb vegyél fel mindenkit és állítsd be a csoportokat, utána indítsd el.'),
     drawStarted
       ? [h('div', { class: 'progress' }, h('span', { style: `width:${players.length ? done / players.length * 100 : 0}%` })),
          h('button', {
@@ -538,9 +541,9 @@ function personRow(p, people, started) {
   const partner = h('select', { disabled: started },
     h('option', { value: '' }, 'nincs'),
     people.filter(x => !x.isBaby && x.id !== p.id).map(x => h('option', { value: x.id }, x.name)));
-  partner.value = p.partnerId || '';
+  const mates = people.filter(x => p.groupId && x.groupId === p.groupId && x.id !== p.id);
+  partner.value = mates[0]?.id || '';
   const admin = h('input', { type: 'checkbox', checked: p.isAdmin, disabled: isMe });
-  const partnerName = people.find(x => x.id === p.partnerId)?.name;
 
   const details = h('details', {
     open: openPeople.has(p.id),
@@ -560,7 +563,7 @@ function personRow(p, people, started) {
       }
     },
       h('label', null, 'Név', name),
-      h('label', null, 'Párja (nem húzhatják egymást)', partner),
+      h('label', null, 'Egy csoportban vele (a csoport tagjai nem húzhatják egymást)', partner),
       h('label', { class: 'check' }, admin, 'Admin'),
       h('button', { class: 'small primary self-start' }, 'Mentés')),
     h('div', { class: 'row tools' },
@@ -597,7 +600,7 @@ function personRow(p, people, started) {
           p.hasPin ? 'belépett' : 'még nem lépett be',
           `${p.wishCount} kívánság`,
           started && (p.hasDrawn ? 'húzott' : 'még nem húzott'),
-          partnerName && `párja: ${partnerName}`
+          mates.length && `nem húzhatja: ${mates.map(x => x.name).join(', ')}`
         ].filter(Boolean).join(' · '))),
       h('button', { class: 'small primary', onclick: () => copyLink(link, details) }, 'Link másolása')),
     details);
@@ -716,8 +719,8 @@ function render() {
 
   const view = tab === 'mine' ? myView()
     : tab === 'admin' ? adminView()
-    : h('div', { class: 'columns' }, targetCard(), babyCard());
-  app.replaceChildren(...[view].flat().filter(Boolean));
+    : [h('div', { class: 'columns' }, targetCard(), babyCard()), pushCard()];
+  app.replaceChildren(...[view].flat(2).filter(Boolean));
   markSeen();
 }
 

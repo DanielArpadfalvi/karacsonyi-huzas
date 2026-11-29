@@ -6,9 +6,10 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 
 - Belépés: az első alkalommal a saját meghívó linkkel, ott PIN-kódot ad meg. Utána a főoldalon név + PIN is elég.
   A nevek listája a főoldalon bárkinek látszik, aki ismeri a címet; a hibás PIN-ek zárolnak.
-- Az admin veszi fel az embereket, állítja be a párokat (ők nem húzhatják egymást), majd elindítja a sorsolást.
+- Az admin veszi fel az embereket, állítja be a csoportokat (egy csoport tagjai nem húzhatják egymást), majd elindítja a sorsolást.
 - Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját.
 - Ha a kihúzott ember új kívánságot vesz fel, az ajándékozója jelzést kap az appban.
+- Telepíthető a telefon kezdőképernyőjére; kérésre push értesítést küld (iPhone-on csak telepítve, iOS 16.4-től).
 - A baba listája mindenkinek megjelenik: egy tételt csak egy ember választhat, egy ember legfeljebb kettőt.
 
 - Elfelejtett PIN: a családtag kérést küld, az admin hagyja jóvá. Az admin az appban kap róla jelzést (a nyitott oldal fél percenként ellenőrzi).
@@ -31,6 +32,12 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 
 4. A projekt URL-jét és publishable kulcsát írd a `docs/config.js` fájlba.
 5. GitHub: Settings → Pages → `main` ág, `/docs` mappa.
+6. Push értesítés (nem kötelező): futtasd le a `supabase/push.sql` fájlt, telepítsd a `supabase/functions/kari-push`
+   Edge Functiont, majd add meg a címét, és hívd meg egyszer (ekkor készül el a kulcspár):
+
+   ```sql
+   update karacsony.settings set push_url = 'https://PROJEKT.supabase.co/functions/v1/kari-push', push_auth = 'ANON_KULCS';
+   ```
 
 ## Tudnivalók
 

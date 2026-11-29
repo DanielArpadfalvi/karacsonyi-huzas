@@ -16,7 +16,6 @@ create table if not exists karacsony.people (
   name          text not null unique check (length(btrim(name)) between 1 and 40),
   is_baby       boolean not null default false,
   is_admin      boolean not null default false,
-  partner_id    bigint references karacsony.people(id) on delete set null,
   pin_hash      text,
   failed_logins int not null default 0,
   locked_until  timestamptz
@@ -32,6 +31,24 @@ alter table karacsony.people add column if not exists reset_requested_at timesta
 alter table karacsony.people add column if not exists pin_setup_until timestamptz;
 -- a PIN hossza, hogy a belépés az utolsó számjegynél magától elinduljon
 alter table karacsony.people add column if not exists pin_length smallint;
+
+-- azonos csoport tagjai (pár, háztartás) nem húzhatják egymást
+alter table karacsony.people add column if not exists group_id bigint;
+create sequence if not exists karacsony.group_seq;
+
+-- korábbi verzió (kétfős párok) átállítása csoportokra
+do $$ begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'karacsony' and table_name = 'people' and column_name = 'partner_id') then
+    with pairs as (
+      select a.id as a, b.id as b, nextval('karacsony.group_seq') as g
+        from karacsony.people a join karacsony.people b on b.id = a.partner_id
+       where a.id < b.id
+    )
+    update karacsony.people p set group_id = pairs.g from pairs where p.id in (pairs.a, pairs.b);
+    alter table karacsony.people drop column partner_id;
+  end if;
+end $$;
 
 create table if not exists karacsony.sessions (
   token      text primary key,
@@ -174,7 +191,7 @@ begin
       'people', (
         select coalesce(jsonb_agg(jsonb_build_object(
                  'id', p.id, 'name', p.name, 'isAdmin', p.is_admin, 'isBaby', p.is_baby,
-                 'partnerId', p.partner_id, 'hasPin', p.pin_hash is not null,
+                 'groupId', p.group_id, 'hasPin', p.pin_hash is not null,
                  'linkKey', case when not p.is_baby then p.link_key end,
                  'resetRequested', p.reset_requested_at is not null,
                  'wishCount', (select count(*) from wishes w where w.owner_id = p.id),
@@ -401,6 +418,7 @@ declare
   me      people;
   target  people;
   started boolean;
+  other   bigint;  -- a kiválasztott csoporttárs jelenlegi csoportja
   v_name  text := btrim(coalesce(p_name, ''));
 begin
   me := require_admin(p_token);
@@ -424,15 +442,23 @@ begin
     if target.id = me.id and not coalesce(p_is_admin, false) then
       raise exception 'A saját admin jogodat nem veheted el.';
     end if;
-    if p_partner is distinct from target.partner_id then
-      if started then raise exception 'Párt csak sorsolás előtt lehet módosítani.'; end if;
+    -- p_partner: akivel egy csoportba kerül (üresen: kilép a csoportból)
+    select group_id into other from people where id = p_partner;
+    if (p_partner is null and target.group_id is not null)
+       or (p_partner is not null and (target.group_id is null or other is distinct from target.group_id)) then
+      if started then raise exception 'Csoportot csak sorsolás előtt lehet módosítani.'; end if;
       if p_partner = target.id or (p_partner is not null and not exists
            (select 1 from people where id = p_partner and not is_baby)) then
-        raise exception 'Érvénytelen pár.';
+        raise exception 'Érvénytelen csoporttárs.';
       end if;
-      update people set partner_id = null where partner_id in (target.id, p_partner);
-      update people set partner_id = p_partner where id = target.id;
-      update people set partner_id = target.id where id = p_partner;
+      if p_partner is not null and other is null then
+        other := nextval('group_seq');
+        update people set group_id = other where id = p_partner;
+      end if;
+      update people set group_id = other where id = target.id;
+      -- egyfős csoportnak nincs értelme
+      update people set group_id = null where group_id in
+        (select group_id from people where group_id is not null group by group_id having count(*) < 2);
     end if;
     update people set name = v_name, is_admin = coalesce(p_is_admin, false) where id = target.id;
   end if;
@@ -509,7 +535,8 @@ begin
     if not exists (
       select 1 from unnest(givers, receivers) as pair(g, r)
         join people p on p.id = pair.g
-       where pair.g = pair.r or p.partner_id = pair.r
+        join people t on t.id = pair.r
+       where pair.g = pair.r or p.group_id = t.group_id
     ) then
       insert into assignments (giver_id, receiver_id)
         select g, r from unnest(givers, receivers) as pair(g, r);

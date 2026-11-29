@@ -329,6 +329,8 @@ ul.items > li.new { border-color: var(--gold); background: var(--gold-soft); }
 }
 .slot.on { border-style: solid; border-color: var(--green); background: var(--green); color: #fff; }
 
+.card.push { margin-top: 18px; }
+
 /* ---------- személyek ---------- */
 
 .avatar {
