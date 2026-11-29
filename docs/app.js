@@ -4,6 +4,7 @@ const cfg = window.KARI_CONFIG || {};
 const app = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
 const userEl = document.getElementById('user');
+const noticeEl = document.getElementById('notice');
 const toastEl = document.getElementById('toast');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -111,6 +112,7 @@ async function refresh() {
 function screen(...children) {
   state = null;
   tabsEl.hidden = true;
+  noticeEl.hidden = true;
   userEl.replaceChildren();
   app.replaceChildren(h('section', { class: 'card narrow' }, ...children));
 }
@@ -151,7 +153,7 @@ async function showLogin() {
 
   const forgot = async () => {
     const question = who.isAdmin
-      ? 'Admin vagy: a kérésedről e-mail megy, de a PIN-t az adatbázisban (vagy egy másik adminnak) kell törölnie. Elküldöd?'
+      ? 'Admin vagy: a PIN-edet csak egy másik admin hagyhatja jóvá (vagy az adatbázisban törölhető). Elküldöd a kérést?'
       : 'Elküldjük az adminnak, hogy elfelejtetted a PIN-kódod. Ha jóváhagyja, újat adhatsz meg. Kéred?';
     if (!confirm(question)) return;
     try {
@@ -459,30 +461,6 @@ function personRow(p, people, started) {
     details);
 }
 
-function notifyCard() {
-  const set = state.admin.notifySet;
-  const url = h('input', { type: 'text', inputMode: 'url', placeholder: 'https://script.google.com/macros/s/…/exec' });
-  return h('section', { class: 'card' },
-    cardHead('✉️', 'E-mail értesítő', set
-      ? 'Be van állítva: PIN-kérésnél e-mailt kapsz.'
-      : 'Nincs beállítva: a PIN-kérések csak itt látszanak.'),
-    h('form', {
-      onsubmit: async e => {
-        e.preventDefault();
-        if (await act('kari_admin_set_notify', { p_url: url.value })) toast('Elmentve.');
-      }
-    },
-      h('label', null, set ? 'Új cím (üresen mentve kikapcsol)' : 'A Google Apps Script webalkalmazás címe', url),
-      h('div', { class: 'row' },
-        h('button', { class: 'small primary' }, 'Mentés'),
-        set && h('button', {
-          type: 'button', class: 'small',
-          onclick: async () => {
-            if (await act('kari_admin_test_notify')) toast('Teszt e-mail kérve, egy percen belül meg kell érkeznie.');
-          }
-        }, 'Teszt e-mail'))));
-}
-
 function adminView() {
   const { admin, drawStarted, baby } = state;
   const people = admin.people;
@@ -514,36 +492,75 @@ function adminView() {
             act('kari_admin_save_person', { p_id: baby.id, p_name: babyName.value, p_partner: null, p_is_admin: false });
           }
         }, h('label', null, 'Név', babyName), h('button', { class: 'small self-start' }, 'Átnevezés'))),
-      editableList(baby.wishes, true)),
-
-    notifyCard()
+      editableList(baby.wishes, true))
   ];
 }
 
-function render() {
-  if (!state) return;
-  if (tab === 'admin' && !state.admin) tab = 'draw';
+const pendingRequests = () => state?.admin?.people.filter(p => p.resetRequested) || [];
 
+function goTab(id) {
+  tab = id;
+  render();
+  if (id === 'admin') scrollTo(0, 0);
+}
+
+// Fejléc, fülek és az admin értesítése (a lap tartalmát nem írja újra).
+function renderChrome() {
   userEl.replaceChildren(
     avatar(state.me.name),
     h('span', null, state.me.name),
     h('button', { class: 'small', onclick: logout }, 'Kilépés'));
 
-  const waiting = state.admin?.people.filter(p => p.resetRequested).length || 0;
+  const waiting = pendingRequests();
   const tabs = [['draw', '🎁', 'Húzás'], ['mine', '📝', 'Saját listám']];
   if (state.admin) tabs.push(['admin', '⚙️', 'Admin']);
   tabsEl.hidden = false;
   tabsEl.replaceChildren(...tabs.map(([id, icon, label]) => h('button', {
     'aria-current': tab === id ? 'page' : null,
-    onclick: () => { tab = id; render(); refresh(); }
+    onclick: () => { goTab(id); refresh(); }
   },
     h('span', { 'aria-hidden': 'true' }, icon), label,
-    id === 'admin' && waiting > 0 && h('span', { class: 'count', title: 'PIN-törlési kérés' }, String(waiting)))));
+    id === 'admin' && waiting.length > 0 && h('span', { class: 'count', title: 'PIN-törlési kérés' }, String(waiting.length)))));
+
+  noticeEl.hidden = tab === 'admin' || waiting.length === 0;
+  noticeEl.replaceChildren(...(noticeEl.hidden ? [] : [
+    h('span', null, `🔔 ${waiting.map(p => p.name).join(', ')} elfelejtette a PIN-kódját.`),
+    h('button', { class: 'small primary', onclick: () => goTab('admin') }, 'Megnézem')
+  ]));
+}
+
+function render() {
+  if (!state) return;
+  if (tab === 'admin' && !state.admin) tab = 'draw';
+  renderChrome();
 
   const view = tab === 'mine' ? myView()
     : tab === 'admin' ? adminView()
     : h('div', { class: 'columns' }, targetCard(), babyCard());
   app.replaceChildren(...[view].flat().filter(Boolean));
+}
+
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+
+// Az admin nyitott oldalán magától megjelenik az új PIN-kérés.
+async function checkRequests() {
+  if (!state?.admin || busy || document.hidden) return;
+  const token = store.token;
+  let next;
+  try {
+    next = await rpc('kari_state', { p_token: token });
+  } catch {
+    return; // a háttérben futó ellenőrzés nem zavar hibaüzenettel
+  }
+  if (!state || busy || token !== store.token) return;
+  const before = pendingRequests().map(p => p.id);
+  state = next;
+  const now = pendingRequests();
+  if (now.map(p => p.id).join() === before.join()) return;
+  const fresh = now.filter(p => !before.includes(p.id));
+  if (fresh.length) toast(`🔔 Új PIN-kérés: ${fresh.map(p => p.name).join(', ')}`);
+  if (tab === 'admin' && !typing()) render();
+  else renderChrome();
 }
 
 // ---------- indulás ----------
@@ -586,9 +603,9 @@ function showRetry() {
 
 // ha valaki visszatér az oldalra, frissítünk (gépelés közben nem)
 document.addEventListener('visibilitychange', () => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
-  if (!document.hidden && state && tab !== 'mine' && !typing) refresh();
+  if (!document.hidden && state && tab !== 'mine' && !typing()) refresh();
 });
+setInterval(checkRequests, 30000);
 
 // ha a meghívó linket egy már nyitott oldalon nyitják meg
 window.addEventListener('hashchange', () => { if (location.hash.startsWith('#u=')) start(); });

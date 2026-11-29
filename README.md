@@ -9,7 +9,7 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 - Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját.
 - A baba listája mindenkinek megjelenik: egy tételt csak egy ember választhat, egy ember legfeljebb kettőt.
 
-- Elfelejtett PIN: a családtag kérést küld, az admin hagyja jóvá. E-mail értesítő: `apps-script/ertesito.gs` (Supabase `pg_net` bővítmény kell hozzá).
+- Elfelejtett PIN: a családtag kérést küld, az admin hagyja jóvá. Az admin az appban kap róla jelzést (a nyitott oldal fél percenként ellenőrzi).
 
 ## Telepítés
 
