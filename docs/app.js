@@ -333,7 +333,7 @@ async function playDraw(card, box, getName, onDone) {
   title.classList.add('done');
   confetti();
   setTimeout(confetti, 600);
-  card.append(h('button', { class: 'primary big', onclick: onDone }, onDone === showDemo ? '↻ Még egyszer' : '🎁 Mit szeretne?'));
+  card.append(h('button', { class: 'primary big', onclick: onDone }, '🎁 Mit szeretne?'));
 }
 
 async function draw(card, box) {
@@ -367,33 +367,76 @@ function drawCard(ready, onDraw) {
   return card;
 }
 
-// Kipróbálható példa (…/#demo): nem lép be senki, és semmilyen adatot nem érint.
-function showDemo() {
+// ---------- bemutató ----------
+// …/#demo: az animáció, …/#demo-utana: a húzás utáni nézet. Kitalált adatok, a szerverhez nem nyúl.
+
+const demoData = () => ({
+  target: {
+    name: 'Mikulás',
+    wishes: [
+      { title: 'Meleg gyapjúzokni', note: '42-es, lehetőleg piros' },
+      { title: 'Társasjáték', note: '2–4 fős, nem túl hosszú', url: 'https://example.com/tarsasjatek' },
+      { title: 'Forró csoki válogatás' }
+    ]
+  },
+  baby: {
+    name: 'Baba', maxCount: 2, myCount: 0,
+    wishes: [
+      { id: 1, title: 'Puha rágóka', note: 'hűthető', claimed: true, mine: false },
+      { id: 2, title: 'Pamut body', note: '68-as méret', claimed: false, mine: false },
+      { id: 3, title: 'Zenélő forgó', url: 'https://example.com/forgo', claimed: false, mine: false },
+      { id: 4, title: 'Leporelló mesekönyv', claimed: false, mine: false }
+    ]
+  }
+});
+
+function demoPage(note, ...content) {
   state = null;
-  tabsEl.hidden = true;
   noticeEl.hidden = true;
   userEl.replaceChildren();
-  app.replaceChildren(h('div', { class: 'demo' },
-    h('p', { class: 'notice' }, 'Ez csak bemutató egy kitalált névvel, a valódi húzást nem érinti.'),
-    drawCard(true, (card, box) => playDraw(card, box, async () => 'Mikulás', showDemo))));
+  tabsEl.hidden = false;
+  tabsEl.replaceChildren(...[['🎁', 'Ajándékozás'], ['📝', 'Saját listám']].map(([icon, label], i) => h('button', {
+    'aria-current': i === 0 ? 'page' : null,
+    onclick: () => i > 0 && toast('Ez csak bemutató, itt csak az Ajándékozás fül látható.')
+  }, h('span', { 'aria-hidden': 'true' }, icon), label)));
+  app.replaceChildren(h('p', { class: 'notice demo' }, note), ...content);
+}
+
+function showDemo() {
+  demoPage('Ez csak bemutató egy kitalált névvel, a valódi húzást nem érinti.',
+    h('div', { class: 'demo' },
+      drawCard(true, (card, box) => playDraw(card, box, async () => 'Mikulás', () => showDemoResult()))));
+}
+
+function showDemoResult(data = demoData()) {
+  // a „foglalás” itt csak a képernyőn történik meg
+  const claim = (id, on) => {
+    const wish = data.baby.wishes.find(w => w.id === id);
+    wish.mine = wish.claimed = on;
+    data.baby.myCount = data.baby.wishes.filter(w => w.mine).length;
+    showDemoResult(data);
+  };
+  demoPage('Bemutató kitalált adatokkal: ezt látja valaki a húzás után. A gombok kipróbálhatók, semmi nem mentődik el.',
+    h('div', { class: 'columns' }, targetView(data.target), babyView(data.baby, claim)),
+    h('p', { class: 'center' }, h('button', { class: 'small', onclick: () => { history.replaceState(null, '', '#demo'); showDemo(); } }, '↻ Animáció megnézése')));
+}
+
+function targetView(target) {
+  return h('section', { class: 'card' },
+    h('div', { class: 'banner' },
+      avatar(target.name, 'large'),
+      h('div', null, h('small', null, 'Te ajándékozod'), h('h2', null, target.name))),
+    target.wishes.length
+      ? h('ul', { class: 'items' }, target.wishes.map(w => h('li', null, wishBody(w))))
+      : empty('🕯️', `${target.name} még nem írt fel semmit. Nézz vissza később!`));
 }
 
 function targetCard() {
   const { target, drawStarted, inDraw } = state;
-  if (target) {
-    return h('section', { class: 'card' },
-      h('div', { class: 'banner' },
-        avatar(target.name, 'large'),
-        h('div', null, h('small', null, 'Te ajándékozod'), h('h2', null, target.name))),
-      target.wishes.length
-        ? h('ul', { class: 'items' }, target.wishes.map(w => h('li', null, wishBody(w))))
-        : empty('🕯️', `${target.name} még nem írt fel semmit. Nézz vissza később!`));
-  }
-  return drawCard(drawStarted && inDraw, draw);
+  return target ? targetView(target) : drawCard(drawStarted && inDraw, draw);
 }
 
-function babyCard() {
-  const { baby } = state;
+function babyView(baby, onClaim) {
   if (!baby) return null;
   const full = baby.myCount >= baby.maxCount;
   return h('section', { class: 'card baby' },
@@ -408,10 +451,14 @@ function babyCard() {
           h('div', { class: 'row actions' },
             w.mine
               ? [h('span', { class: 'badge' }, '✓ Te veszed'),
-                 h('button', { class: 'small', onclick: () => act('kari_claim', { p_wish: w.id, p_claim: false }) }, 'Mégsem')]
+                 h('button', { class: 'small', onclick: () => onClaim(w.id, false) }, 'Mégsem')]
               : w.claimed
                 ? h('span', { class: 'badge grey' }, 'Már valaki megveszi')
-                : h('button', { class: 'small primary', disabled: full, onclick: () => act('kari_claim', { p_wish: w.id, p_claim: true }) }, 'Ezt veszem'))))));
+                : h('button', { class: 'small primary', disabled: full, onclick: () => onClaim(w.id, true) }, 'Ezt veszem'))))));
+}
+
+function babyCard() {
+  return babyView(state.baby, (id, on) => act('kari_claim', { p_wish: id, p_claim: on }));
 }
 
 function myView() {
@@ -613,7 +660,7 @@ function renderChrome() {
       logoutIcon(), h('span', { class: 'logout-text' }, 'Kilépés')));
 
   const waiting = pendingRequests();
-  const tabs = [['draw', '🎁', 'Húzás'], ['mine', '📝', 'Saját listám']];
+  const tabs = [['draw', '🎁', 'Ajándékozás'], ['mine', '📝', 'Saját listám']];
   if (state.admin) tabs.push(['admin', '⚙️', 'Admin']);
   tabsEl.hidden = false;
   tabsEl.replaceChildren(...tabs.map(([id, icon, label]) => h('button', {
@@ -687,6 +734,7 @@ function start() {
   }
   localStorage.removeItem('kari_code'); // korábbi verzió maradványa
   if (location.hash === '#demo') return showDemo();
+  if (location.hash === '#demo-utana') return showDemoResult();
   // Meghívó link: #u=... (a címsorban marad, így könyvjelzőzhető)
   const match = location.hash.match(/^#u=([0-9a-f]+)$/);
   if (match && match[1] !== store.key) {
@@ -711,7 +759,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(checkRequests, 30000);
 
 // ha a meghívó linket egy már nyitott oldalon nyitják meg
-window.addEventListener('hashchange', () => { if (/^#(u=|demo$)/.test(location.hash)) start(); });
+window.addEventListener('hashchange', () => { if (/^#(u=|demo$|demo-utana$)/.test(location.hash)) start(); });
 
 snow();
 start();

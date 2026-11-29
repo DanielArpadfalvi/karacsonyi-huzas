@@ -413,7 +413,8 @@ details input[readonly] { font-size: .8rem; }
 .reveal-name.done { animation: cheer .7s ease-out; }
 @keyframes letter { from { opacity: 0; transform: translateY(-38px) scale(.2) rotate(-30deg); } }
 @keyframes cheer { 40% { transform: scale(1.18); } }
-.demo { max-width: 430px; margin: 0 auto; }
+.demo { max-width: 430px; margin: 0 auto 16px; }
+p.center { margin-top: 18px; }
 
 /* ---------- hó és konfetti ---------- */
 
