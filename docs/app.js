@@ -124,26 +124,49 @@ function hero(icon, title, text) {
     text && h('p', { class: 'muted' }, text));
 }
 
-function showNoLink(message) {
+// Főoldal: aki nem a linkjéről érkezik, kiválasztja a nevét.
+async function showNames(message) {
+  let members;
+  try {
+    ({ members } = await rpc('kari_names', {}));
+  } catch (e) {
+    return screen(hero('🌨️', 'Nem sikerült betölteni', e.message),
+      h('button', { class: 'primary wide', onclick: () => showNames() }, 'Újra'));
+  }
   screen(
-    hero('✉️', 'Üdv a családi húzásban!'),
+    hero('🎄', 'Ki vagy?', 'Válaszd ki a neved, és lépj be a PIN-kódoddal.'),
     message && h('p', { class: 'error' }, message),
-    h('p', { class: 'center' }, 'A belépéshez nyisd meg a saját meghívó linkedet. Ha nincs meg, kérd el újra az admintól.'));
+    h('div', { class: 'names' }, members.map(m => h('button', {
+      onclick: () => { store.key = `id:${m.id}`; showLogin(); }
+    }, avatar(m.name), m.name))));
 }
 
-// A meghívó link megmondja, ki vagy; már csak a PIN-kód kell.
+function switchPerson() {
+  store.key = '';
+  history.replaceState(null, '', location.pathname + location.search);
+  showNames();
+}
+
+// A link vagy a választott név megmondja, ki vagy; már csak a PIN-kód kell.
 async function showLogin() {
-  if (!store.key) return showNoLink();
+  if (!store.key) return showNames();
   let who;
   try {
     who = await rpc('kari_whoami', { p_key: store.key });
   } catch (e) {
     if (e.message === 'LINK') {
       store.key = '';
-      return showNoLink('Ez a meghívó link már nem érvényes.');
+      return showNames('Ez a meghívó link már nem érvényes.');
     }
     return screen(hero('🌨️', 'Nem sikerült betölteni', e.message),
       h('button', { class: 'primary', onclick: showLogin }, 'Újra'));
+  }
+
+  const back = h('button', { class: 'link', onclick: switchPerson }, 'Nem te vagy? Másik név');
+  if (who.needsLink) {
+    return screen(
+      hero('✉️', `Szia, ${who.name}!`, 'Először a saját meghívó linkedet nyisd meg, és ott adj meg egy PIN-kódot. Ha nincs meg a link, kérd el az admintól.'),
+      back);
   }
 
   const first = !who.hasPin;
@@ -191,7 +214,8 @@ async function showLogin() {
       h('label', null, first ? 'Új PIN-kód' : 'PIN-kód', pin),
       first && h('label', null, 'PIN-kód még egyszer', pin2),
       h('button', { class: 'primary wide' }, 'Belépés')),
-    !first && !who.resetPending && h('button', { class: 'link', onclick: forgot }, 'Elfelejtettem a PIN-kódom')
+    !first && !who.resetPending && h('button', { class: 'link', onclick: forgot }, 'Elfelejtettem a PIN-kódom'),
+    back
   );
 }
 
@@ -351,7 +375,7 @@ async function copyLink(input, details) {
 }
 
 function approveReset(p) {
-  return confirm(`Biztosan ${p.name} kérte? Törlődik a PIN-kódja, és a linkjével újat adhat meg.`) &&
+  return confirm(`Biztosan ${p.name} kérte? Törlődik a PIN-kódja, és 3 napig a főoldalon is adhat meg újat.`) &&
     act('kari_admin_reset_pin', { p_id: p.id });
 }
 
@@ -437,7 +461,7 @@ function personRow(p, people, started) {
       }, 'Új link'),
       !isMe && p.hasPin && h('button', {
         class: 'small',
-        onclick: () => confirm(`Törlöd ${p.name} PIN-kódját? Újat választhat a következő belépéskor.`) &&
+        onclick: () => confirm(`Törlöd ${p.name} PIN-kódját? 3 napig a főoldalon is adhat meg újat.`) &&
           act('kari_admin_reset_pin', { p_id: p.id })
       }, 'PIN törlése'),
       !isMe && !started && h('button', {
@@ -472,7 +496,7 @@ function adminView() {
     drawAdmin(),
 
     h('section', { class: 'card' },
-      cardHead('👪', 'Családtagok', 'Mindenkinek a saját linkjét küldd el, és csak neki: a link mondja meg, ki lép be.'),
+      cardHead('👪', 'Családtagok', 'A link az első belépéshez kell, mindenkinek csak a sajátját küldd el. Utána a főoldalon a nevét és a PIN-kódját adja meg.'),
       h('ul', { class: 'items' }, people.filter(p => !p.isBaby).map(p => personRow(p, people, drawStarted))),
       !drawStarted && h('form', {
         class: 'wish-form',

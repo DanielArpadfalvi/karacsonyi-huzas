@@ -4,7 +4,8 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 
 ## Működés
 
-- Belépés: mindenki saját meghívó linket kap az admintól; az első belépéskor PIN-kódot ad meg, utána azzal lép be.
+- Belépés: az első alkalommal a saját meghívó linkkel, ott PIN-kódot ad meg. Utána a főoldalon név + PIN is elég.
+  A nevek listája a főoldalon bárkinek látszik, aki ismeri a címet; a hibás PIN-ek zárolnak.
 - Az admin veszi fel az embereket, állítja be a párokat (ők nem húzhatják egymást), majd elindítja a sorsolást.
 - Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját.
 - A baba listája mindenkinek megjelenik: egy tételt csak egy ember választhat, egy ember legfeljebb kettőt.

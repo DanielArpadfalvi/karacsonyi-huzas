@@ -28,6 +28,8 @@ alter table karacsony.people
 
 -- elfelejtett PIN: a kérés az admin jóváhagyására vár
 alter table karacsony.people add column if not exists reset_requested_at timestamptz;
+-- admin által törölt PIN után eddig adható meg új a főoldalról is
+alter table karacsony.people add column if not exists pin_setup_until timestamptz;
 
 create table if not exists karacsony.sessions (
   token      text primary key,
@@ -171,14 +173,32 @@ end $$;
 
 -- ---------- belépés ----------
 
+-- Az azonosító vagy a személyes link kulcsa, vagy a főoldalon választott név ("id:5").
+create or replace function karacsony.find_person(p_who text) returns bigint
+language sql stable set search_path = karacsony, public as $$
+  select id from people
+   where not is_baby
+     and case when p_who ~ '^id:[0-9]+$' then 'id:' || id = p_who else link_key = p_who end
+$$;
+
+create or replace function public.kari_names() returns jsonb
+language sql stable security definer set search_path = karacsony, public as $$
+  select jsonb_build_object('members', coalesce(jsonb_agg(
+           jsonb_build_object('id', id, 'name', name) order by name), '[]'::jsonb))
+    from people where not is_baby
+$$;
+
 create or replace function public.kari_whoami(p_key text) returns jsonb
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
 declare who people;
 begin
-  select * into who from people where link_key = p_key and not is_baby;
+  select * into who from people where id = find_person(p_key);
   if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
   return jsonb_build_object('name', who.name, 'hasPin', who.pin_hash is not null,
-    'isAdmin', who.is_admin, 'resetPending', who.reset_requested_at is not null);
+    'isAdmin', who.is_admin, 'resetPending', who.reset_requested_at is not null,
+    -- PIN-t először csak a személyes linkkel lehet megadni
+    'needsLink', who.pin_hash is null and p_key like 'id:%'
+                 and coalesce(who.pin_setup_until < now(), true));
 end $$;
 
 -- Elfelejtett PIN. A PIN csak az admin jóváhagyása után törlődik.
@@ -186,7 +206,7 @@ create or replace function public.kari_forgot_pin(p_key text) returns jsonb
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
 declare who people;
 begin
-  select * into who from people where link_key = p_key and not is_baby for update;
+  select * into who from people where id = find_person(p_key) for update;
   if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
   if who.pin_hash is null then return jsonb_build_object('error', 'Még nincs PIN-kódod, adj meg egyet.'); end if;
 
@@ -201,21 +221,26 @@ declare
   who   people;
   tok   text;
 begin
-  select * into who from people where link_key = p_key and not is_baby for update;
+  select * into who from people where id = find_person(p_key) for update;
   if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
   if who.locked_until > now() then
-    return jsonb_build_object('error', 'Túl sok hibás próbálkozás. Várj 15 percet.');
+    return jsonb_build_object('error', 'Túl sok hibás próbálkozás. Próbáld később, vagy szólj az adminnak.');
   end if;
   if p_pin is null or p_pin !~ '^[0-9]{4,6}$' then
     return jsonb_build_object('error', 'A PIN-kód 4–6 számjegy.');
   end if;
 
   if who.pin_hash is null then
-    update people set pin_hash = crypt(p_pin, gen_salt('bf')) where id = who.id;
+    if p_key like 'id:%' and coalesce(who.pin_setup_until < now(), true) then
+      return jsonb_build_object('error', 'Első alkalommal a saját meghívó linkedet nyisd meg.');
+    end if;
+    update people set pin_hash = crypt(p_pin, gen_salt('bf')), pin_setup_until = null where id = who.id;
   elsif who.pin_hash <> crypt(p_pin, who.pin_hash) then
+    -- minden 5. hiba zárol: először 15 percre, a 15. hibától egy napra
     update people
-       set failed_logins = case when failed_logins >= 4 then 0 else failed_logins + 1 end,
-           locked_until  = case when failed_logins >= 4 then now() + interval '15 minutes' end
+       set failed_logins = failed_logins + 1,
+           locked_until  = case when (failed_logins + 1) % 5 = 0
+             then now() + case when failed_logins + 1 >= 15 then interval '24 hours' else interval '15 minutes' end end
      where id = who.id;
     return jsonb_build_object('error', 'Hibás PIN-kód.');
   end if;
@@ -398,7 +423,7 @@ begin
   me := require_admin(p_token);
   if p_id = me.id then raise exception 'A saját PIN-kódodat itt nem törölheted.'; end if;
   update people set pin_hash = null, failed_logins = 0, locked_until = null,
-                    reset_requested_at = null
+                    reset_requested_at = null, pin_setup_until = now() + interval '3 days'
    where id = p_id;
   delete from sessions where person_id = p_id;
   return state(me);
@@ -472,6 +497,7 @@ end $$;
 
 revoke execute on all functions in schema karacsony from public;
 grant execute on function
+  public.kari_names(),
   public.kari_whoami(text),
   public.kari_login(text, text),
   public.kari_logout(text),

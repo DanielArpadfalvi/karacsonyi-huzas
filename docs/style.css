@@ -193,6 +193,10 @@ main { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding
 .empty span { font-size: 2.2rem; }
 .empty p { margin: 4px 0 0; }
 
+.names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.names button { display: flex; align-items: center; gap: 9px; padding: 8px; text-align: left; overflow: hidden; }
+.card.narrow > button.wide { margin-top: 6px; }
+
 /* ---------- űrlapok ---------- */
 
 form { display: flex; flex-direction: column; gap: 11px; }
