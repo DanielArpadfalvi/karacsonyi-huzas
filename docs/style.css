@@ -36,15 +36,15 @@ h1, h2, h3 { font-family: var(--serif); line-height: 1.25; }
 header {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 18px 18px 26px;
+  min-height: 78px;
+  padding: 16px 18px 22px;
   background: linear-gradient(135deg, var(--green-dark), var(--green) 60%, #1f6a4c);
   color: #fff;
 }
-header h1 { margin: 0; font-size: 1.45rem; letter-spacing: .01em; }
+header h1 { flex: none; margin: 0; font-size: clamp(1.08rem, 5vw, 1.45rem); letter-spacing: .01em; white-space: nowrap; }
 header::after { /* égősor */
   content: "";
   position: absolute;
@@ -59,8 +59,44 @@ header::after { /* égősor */
   animation: twinkle 2.4s ease-in-out infinite alternate;
 }
 @keyframes twinkle { to { opacity: .6; } }
-#user { display: flex; align-items: center; gap: 9px; font-weight: 600; }
-header button { background: rgba(255, 255, 255, .1); color: #fff; border-color: rgba(255, 255, 255, .35); box-shadow: none; }
+#user { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; font-weight: 600; }
+.who {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px 0 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .13);
+  font-size: .95rem;
+}
+.who .avatar { width: 32px; height: 32px; }
+.who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header button.logout {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 13px;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  border-color: rgba(255, 255, 255, .35);
+  box-shadow: none;
+  font-size: .88rem;
+}
+@media (max-width: 600px) {
+  header { padding-left: 12px; padding-right: 12px; }
+  header button.logout { width: 38px; padding: 0; }
+  .logout-text { display: none; }
+}
+@media (max-width: 345px) {
+  .who { padding: 0; background: none; }
+  .who-name { display: none; }
+}
 
 /* ---------- fülek ---------- */
 

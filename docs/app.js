@@ -594,12 +594,23 @@ function goTab(id) {
   if (id === 'admin') scrollTo(0, 0);
 }
 
+function logoutIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor',
+    'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9');
+  svg.append(path);
+  return svg;
+}
+
 // Fejléc, fülek és az admin értesítése (a lap tartalmát nem írja újra).
 function renderChrome() {
   userEl.replaceChildren(
-    avatar(state.me.name),
-    h('span', null, state.me.name),
-    h('button', { class: 'small', onclick: logout }, 'Kilépés'));
+    h('span', { class: 'who' }, avatar(state.me.name), h('span', { class: 'who-name' }, state.me.name)),
+    h('button', { class: 'logout', onclick: logout, title: 'Kilépés', 'aria-label': 'Kilépés' },
+      logoutIcon(), h('span', { class: 'logout-text' }, 'Kilépés')));
 
   const waiting = pendingRequests();
   const tabs = [['draw', '🎁', 'Húzás'], ['mine', '📝', 'Saját listám']];
