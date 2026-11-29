@@ -26,6 +26,11 @@ create table if not exists karacsony.people (
 alter table karacsony.people
   add column if not exists link_key text not null unique default replace(gen_random_uuid()::text, '-', '');
 
+-- elfelejtett PIN: a kérés az admin jóváhagyására vár
+alter table karacsony.people
+  add column if not exists reset_requested_at timestamptz,
+  add column if not exists reset_notified_at  timestamptz;
+
 create table if not exists karacsony.sessions (
   token      text primary key,
   person_id  bigint not null references karacsony.people(id) on delete cascade,
@@ -53,6 +58,16 @@ create table if not exists karacsony.assignments (
   revealed_at timestamptz,
   check (giver_id <> receiver_id)
 );
+
+-- az e-mail értesítő (Google Apps Script) webcíme, az admin felületen adható meg
+alter table karacsony.settings add column if not exists notify_url text;
+
+-- a kimenő HTTP hívásokhoz (Supabase-en elérhető); nélküle csak az e-mail marad el
+do $$ begin
+  create extension if not exists pg_net;
+exception when others then
+  raise notice 'A pg_net nem elérhető, e-mail értesítés nem lesz.';
+end $$;
 
 -- korábbi verzió (közös családi kód) eltakarítása
 alter table karacsony.settings drop column if exists family_code;
@@ -143,11 +158,13 @@ begin
 
   if me.is_admin then
     result := result || jsonb_build_object('admin', jsonb_build_object(
+      'notifySet', cfg.notify_url is not null,
       'people', (
         select coalesce(jsonb_agg(jsonb_build_object(
                  'id', p.id, 'name', p.name, 'isAdmin', p.is_admin, 'isBaby', p.is_baby,
                  'partnerId', p.partner_id, 'hasPin', p.pin_hash is not null,
                  'linkKey', case when not p.is_baby then p.link_key end,
+                 'resetRequested', p.reset_requested_at is not null,
                  'wishCount', (select count(*) from wishes w where w.owner_id = p.id),
                  'hasDrawn', exists (select 1 from assignments a
                                       where a.giver_id = p.id and a.revealed_at is not null)
@@ -159,6 +176,20 @@ begin
   return result;
 end $$;
 
+-- E-mail kérése a Google Apps Script értesítőtől. Ha nem sikerül, a művelet attól még lefut.
+create or replace function karacsony.notify(p_payload jsonb) returns boolean
+language plpgsql set search_path = karacsony, public as $$
+declare v_url text;
+begin
+  select notify_url into v_url from settings;
+  if v_url is null then return false; end if;
+  perform net.http_post(url => v_url, body => p_payload);
+  return true;
+exception when others then
+  raise warning 'Az értesítés nem ment el: %', sqlerrm;
+  return false;
+end $$;
+
 -- ---------- belépés ----------
 
 create or replace function public.kari_whoami(p_key text) returns jsonb
@@ -167,7 +198,27 @@ declare who people;
 begin
   select * into who from people where link_key = p_key and not is_baby;
   if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
-  return jsonb_build_object('name', who.name, 'hasPin', who.pin_hash is not null);
+  return jsonb_build_object('name', who.name, 'hasPin', who.pin_hash is not null,
+    'isAdmin', who.is_admin, 'resetPending', who.reset_requested_at is not null);
+end $$;
+
+-- Elfelejtett PIN. A PIN csak az admin jóváhagyása után törlődik.
+create or replace function public.kari_forgot_pin(p_key text) returns jsonb
+language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare who people;
+begin
+  select * into who from people where link_key = p_key and not is_baby for update;
+  if who.id is null then return jsonb_build_object('error', 'LINK'); end if;
+  if who.pin_hash is null then return jsonb_build_object('error', 'Még nincs PIN-kódod, adj meg egyet.'); end if;
+
+  update people set reset_requested_at = coalesce(reset_requested_at, now()) where id = who.id;
+  -- óránként legfeljebb egy e-mail emberenként
+  if who.reset_notified_at is null or who.reset_notified_at < now() - interval '1 hour' then
+    if notify(jsonb_build_object('name', who.name, 'isAdmin', who.is_admin)) then
+      update people set reset_notified_at = now() where id = who.id;
+    end if;
+  end if;
+  return jsonb_build_object('ok', true);
 end $$;
 
 -- Hibát nem dobunk, hanem visszaadunk, hogy a próbálkozás-számláló megmaradjon.
@@ -196,7 +247,8 @@ begin
     return jsonb_build_object('error', 'Hibás PIN-kód.');
   end if;
 
-  update people set failed_logins = 0, locked_until = null where id = who.id;
+  -- sikeres belépés: a korábbi PIN-kérés tárgytalan
+  update people set failed_logins = 0, locked_until = null, reset_requested_at = null where id = who.id;
   delete from sessions where expires_at < now();
   tok := encode(gen_random_bytes(32), 'hex');
   insert into sessions values (tok, who.id, now() + interval '60 days');
@@ -372,8 +424,45 @@ declare me people;
 begin
   me := require_admin(p_token);
   if p_id = me.id then raise exception 'A saját PIN-kódodat itt nem törölheted.'; end if;
-  update people set pin_hash = null, failed_logins = 0, locked_until = null where id = p_id;
+  update people set pin_hash = null, failed_logins = 0, locked_until = null,
+                    reset_requested_at = null, reset_notified_at = null
+   where id = p_id;
   delete from sessions where person_id = p_id;
+  return state(me);
+end $$;
+
+create or replace function public.kari_admin_reject_reset(p_token text, p_id bigint) returns jsonb
+language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare me people;
+begin
+  me := require_admin(p_token);
+  update people set reset_requested_at = null where id = p_id;
+  return state(me);
+end $$;
+
+-- Csak Google Apps Script cím adható meg, hogy a szerver ne legyen bárhová irányítható.
+create or replace function public.kari_admin_set_notify(p_token text, p_url text) returns jsonb
+language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare
+  me    people;
+  v_url text := nullif(btrim(coalesce(p_url, '')), '');
+begin
+  me := require_admin(p_token);
+  if v_url is not null and v_url !~ '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$' then
+    raise exception 'A cím https://script.google.com/macros/s/…/exec alakú legyen.';
+  end if;
+  update settings set notify_url = v_url where true;
+  return state(me);
+end $$;
+
+create or replace function public.kari_admin_test_notify(p_token text) returns jsonb
+language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare me people;
+begin
+  me := require_admin(p_token);
+  if not notify(jsonb_build_object('name', me.name, 'test', true)) then
+    raise exception 'Nem sikerült elküldeni. Meg van adva az értesítő címe?';
+  end if;
   return state(me);
 end $$;
 
@@ -448,6 +537,10 @@ grant execute on function
   public.kari_admin_delete_person(text, bigint),
   public.kari_admin_reset_pin(text, bigint),
   public.kari_admin_new_link(text, bigint),
+  public.kari_forgot_pin(text),
+  public.kari_admin_reject_reset(text, bigint),
+  public.kari_admin_set_notify(text, text),
+  public.kari_admin_test_notify(text),
   public.kari_admin_start_draw(text),
   public.kari_admin_reset_draw(text)
 to anon;
