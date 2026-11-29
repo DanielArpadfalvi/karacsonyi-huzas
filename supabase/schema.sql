@@ -65,11 +65,24 @@ create table if not exists karacsony.wishes (
   created_at timestamptz not null default now()
 );
 
--- A baba listájának foglalásai: egy tétel csak egyszer foglalható
+-- a baba listáján egyes tételeket többen is választhatnak
+alter table karacsony.wishes add column if not exists multi boolean not null default false;
+
+-- A baba listájának foglalásai
 create table if not exists karacsony.claims (
-  wish_id  bigint primary key references karacsony.wishes(id) on delete cascade,
-  buyer_id bigint not null references karacsony.people(id) on delete cascade
+  wish_id  bigint not null references karacsony.wishes(id) on delete cascade,
+  buyer_id bigint not null references karacsony.people(id) on delete cascade,
+  primary key (wish_id, buyer_id)
 );
+
+-- korábbi verzió: tételenként csak egy foglalás fért el
+do $$ begin
+  if (select count(*) from pg_index i, unnest(i.indkey) k
+       where i.indrelid = 'karacsony.claims'::regclass and i.indisprimary) = 1 then
+    alter table karacsony.claims drop constraint claims_pkey;
+    alter table karacsony.claims add primary key (wish_id, buyer_id);
+  end if;
+end $$;
 
 create table if not exists karacsony.assignments (
   giver_id    bigint primary key references karacsony.people(id) on delete cascade,
@@ -179,9 +192,14 @@ begin
       'wishes', (
         select coalesce(jsonb_agg(jsonb_build_object(
                  'id', w.id, 'title', w.title, 'url', w.url, 'note', w.note,
-                 'claimed', c.wish_id is not null,
-                 'mine', coalesce(c.buyer_id = me.id, false)) order by w.id), '[]'::jsonb)
-          from wishes w left join claims c on c.wish_id = w.id
+                 'multi', w.multi,
+                 'claimed', not w.multi and c.total > 0,   -- már nem választható
+                 'others', c.total - c.mine,               -- neveket nem adunk ki
+                 'mine', c.mine > 0) order by w.id), '[]'::jsonb)
+          from wishes w
+         cross join lateral (
+           select count(*) as total, count(*) filter (where buyer_id = me.id) as mine
+             from claims where wish_id = w.id) c
          where w.owner_id = baby.id)
     ));
   end if;
@@ -332,8 +350,10 @@ begin
   return state(me);
 end $$;
 
+drop function if exists public.kari_save_wish(text, bigint, boolean, text, text, text);
 create or replace function public.kari_save_wish(
-  p_token text, p_id bigint, p_for_baby boolean, p_title text, p_url text, p_note text) returns jsonb
+  p_token text, p_id bigint, p_for_baby boolean, p_title text, p_url text, p_note text,
+  p_multi boolean default null) returns jsonb
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
 declare
   me    people;
@@ -359,11 +379,17 @@ begin
     if (select count(*) from wishes where owner_id = owner) >= 50 then
       raise exception 'Egy listán legfeljebb 50 tétel lehet.';
     end if;
-    insert into wishes (owner_id, title, url, note) values (owner, v_title, v_url, v_note);
+    insert into wishes (owner_id, title, url, note, multi)
+    values (owner, v_title, v_url, v_note, p_for_baby and coalesce(p_multi, false));
   else
-    update wishes set title = v_title, url = v_url, note = v_note
-     where id = p_id and owner_id = owner;
+    perform 1 from wishes where id = p_id and owner_id = owner for update;
     if not found then raise exception 'Ez a tétel már nem létezik.'; end if;
+    if p_multi = false and (select count(*) from claims where wish_id = p_id) > 1 then
+      raise exception 'Ezt már többen választották, nem állítható egyszemélyesre.';
+    end if;
+    update wishes set title = v_title, url = v_url, note = v_note,
+                      multi = p_for_baby and coalesce(p_multi, multi)
+     where id = p_id;
   end if;
   return state(me);
 end $$;
@@ -380,10 +406,13 @@ begin
   return state(me);
 end $$;
 
--- A baba listája: egy tételt egy ember vehet meg, egy ember legfeljebb kettőt.
+-- A baba listája: egy ember legfeljebb kettőt választhat; egy tételt egy ember,
+-- kivéve ha az admin többek számára is megnyitotta.
 create or replace function public.kari_claim(p_token text, p_wish bigint, p_claim boolean) returns jsonb
 language plpgsql security definer set search_path = karacsony, public, extensions as $$
-declare me people;
+declare
+  me      people;
+  v_multi boolean;
 begin
   me := auth(p_token);
   -- soronként zárolunk, hogy két egyszerre érkező kérés se léphesse túl a limitet
@@ -394,18 +423,20 @@ begin
     return state(me);
   end if;
 
-  if not exists (select 1 from wishes w join people p on p.id = w.owner_id
-                  where w.id = p_wish and p.is_baby) then
-    raise exception 'Ez a tétel már nem létezik.';
-  end if;
+  select w.multi into v_multi from wishes w join people p on p.id = w.owner_id
+   where w.id = p_wish and p.is_baby
+     for update of w;
+  if not found then raise exception 'Ez a tétel már nem létezik.'; end if;
   if exists (select 1 from claims where wish_id = p_wish and buyer_id = me.id) then
     return state(me);
   end if;
   if (select count(*) from claims where buyer_id = me.id) >= 2 then
     raise exception 'Legfeljebb 2 dolgot választhatsz.';
   end if;
-  insert into claims values (p_wish, me.id) on conflict (wish_id) do nothing;
-  if not found then raise exception 'Ezt közben valaki más már lefoglalta.'; end if;
+  if not v_multi and exists (select 1 from claims where wish_id = p_wish) then
+    raise exception 'Ezt közben valaki más már választotta.';
+  end if;
+  insert into claims (wish_id, buyer_id) values (p_wish, me.id);
   return state(me);
 end $$;
 
@@ -568,7 +599,7 @@ grant execute on function
   public.kari_state(text),
   public.kari_draw(text),
   public.kari_seen(text, bigint),
-  public.kari_save_wish(text, bigint, boolean, text, text, text),
+  public.kari_save_wish(text, bigint, boolean, text, text, text, boolean),
   public.kari_delete_wish(text, bigint),
   public.kari_claim(text, bigint, boolean),
   public.kari_admin_save_person(text, bigint, text, bigint, boolean),

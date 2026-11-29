@@ -251,6 +251,7 @@ function wishBody(w) {
   const safeUrl = w.url && /^https?:\/\//i.test(w.url) ? w.url : null;
   return h('div', { class: 'wish-body' },
     h('strong', null, w.title),
+    w.multi && h('span', { class: 'tag' }, '👥 Többen is választhatják'),
     w.note && h('p', null, w.note),
     safeUrl && h('a', { class: 'chip', href: safeUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Megnézem ↗'));
 }
@@ -259,13 +260,15 @@ function wishForm(forBaby, wish, onDone) {
   const title = h('input', { type: 'text', required: true, maxLength: 120, value: wish?.title || '', placeholder: 'pl. meleg zokni' });
   const url = h('input', { type: 'text', maxLength: 1000, value: wish?.url || '', placeholder: 'https://…', inputMode: 'url' });
   const note = h('textarea', { maxLength: 500, rows: 2, value: wish?.note || '', placeholder: 'méret, szín, bolt…' });
+  const multi = forBaby && h('input', { type: 'checkbox', checked: Boolean(wish?.multi) });
   return h('form', {
     class: 'wish-form',
     onsubmit: async e => {
       e.preventDefault();
       const ok = await act('kari_save_wish', {
         p_id: wish?.id ?? null, p_for_baby: forBaby,
-        p_title: title.value, p_url: url.value, p_note: note.value
+        p_title: title.value, p_url: url.value, p_note: note.value,
+        p_multi: forBaby ? multi.checked : false
       });
       if (ok) toast('Elmentve.');
     }
@@ -274,6 +277,7 @@ function wishForm(forBaby, wish, onDone) {
     h('label', null, forBaby ? 'Mit szeretne?' : 'Mit szeretnél?', title),
     h('label', null, 'Link (nem kötelező)', url),
     h('label', null, 'Megjegyzés (nem kötelező)', note),
+    multi && h('label', { class: 'check' }, multi, 'Többen is választhatják'),
     h('div', { class: 'row' },
       h('button', { class: 'primary' }, wish ? 'Mentés' : 'Hozzáadás'),
       onDone && h('button', { type: 'button', onclick: onDone }, 'Mégsem')));
@@ -390,7 +394,8 @@ const demoData = () => ({
       { id: 1, title: 'Puha rágóka', note: 'hűthető', claimed: true, mine: false },
       { id: 2, title: 'Pamut body', note: '68-as méret', claimed: false, mine: false },
       { id: 3, title: 'Zenélő forgó', url: 'https://example.com/forgo', claimed: false, mine: false },
-      { id: 4, title: 'Leporelló mesekönyv', claimed: false, mine: false }
+      { id: 4, title: 'Leporelló mesekönyv', claimed: false, mine: false },
+      { id: 5, title: 'Pelenka', note: '3-as méret', multi: true, others: 2, claimed: false, mine: false }
     ]
   }
 });
@@ -417,7 +422,8 @@ function showDemoResult(data = demoData()) {
   // a „foglalás” itt csak a képernyőn történik meg
   const claim = (id, on) => {
     const wish = data.baby.wishes.find(w => w.id === id);
-    wish.mine = wish.claimed = on;
+    wish.mine = on;
+    wish.claimed = on && !wish.multi;
     data.baby.myCount = data.baby.wishes.filter(w => w.mine).length;
     showDemoResult(data);
   };
@@ -456,12 +462,14 @@ function babyView(baby, onClaim) {
       ? empty('🧸', 'Még nincs rajta semmi.')
       : h('ul', { class: 'items' }, baby.wishes.map(w => h('li', { class: w.mine ? 'mine' : w.claimed ? 'taken' : '' },
           wishBody(w),
+          w.multi && w.others > 0 && h('p', { class: 'muted' },
+            w.mine ? `Rajtad kívül még ${w.others} ember választotta.` : `Eddig ${w.others} ember választotta.`),
           h('div', { class: 'row actions' },
             w.mine
               ? [h('span', { class: 'badge' }, '✓ Te veszed'),
                  h('button', { class: 'small', onclick: () => onClaim(w.id, false) }, 'Mégsem')]
               : w.claimed
-                ? h('span', { class: 'badge grey' }, 'Már valaki megveszi')
+                ? h('span', { class: 'badge grey' }, 'Már valaki választotta')
                 : h('button', { class: 'small primary', disabled: full, onclick: () => onClaim(w.id, true) }, 'Ezt veszem'))))));
 }
 

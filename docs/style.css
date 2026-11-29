@@ -313,6 +313,7 @@ li.taken .chip { background: #e2e0dc; color: #6f716b; }
 
 .badge { padding: 4px 12px; border-radius: 999px; background: var(--green); color: #fff; font-size: .83rem; font-weight: 600; }
 .badge.grey { background: #8f928c; }
+.tag { display: table; margin-top: 6px; padding: 3px 11px; border-radius: 999px; background: var(--gold-soft); border: 1px solid var(--gold); color: #7a5a12; font-size: .82rem; font-weight: 600; }
 .badge.new { display: inline-block; margin-bottom: 6px; background: var(--red); letter-spacing: .08em; }
 ul.items > li.new { border-color: var(--gold); background: var(--gold-soft); }
 
