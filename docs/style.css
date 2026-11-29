@@ -360,6 +360,25 @@ details input[readonly] { font-size: .8rem; }
   75% { transform: translateX(6px) rotate(6deg); }
 }
 
+.gift.open { animation: none; }
+.gift.open .gift-lid, .gift.open .gift-bow::before, .gift.open .gift-bow::after { animation: lid .8s cubic-bezier(.2, .8, .3, 1) forwards; }
+@keyframes lid { to { translate: 34px -74px; rotate: 22deg; opacity: 0; } }
+
+.reveal-name {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  min-height: 4.4rem;
+  margin: 6px 0 10px;
+  color: var(--red);
+  font: 700 3.2rem/1.35 var(--serif);
+}
+.reveal-name span { display: inline-block; text-shadow: 0 3px 0 var(--gold-soft), 0 0 18px rgba(226, 176, 74, .55); animation: letter .65s cubic-bezier(.2, 1.7, .4, 1) both; }
+.reveal-name.done { animation: cheer .7s ease-out; }
+@keyframes letter { from { opacity: 0; transform: translateY(-38px) scale(.2) rotate(-30deg); } }
+@keyframes cheer { 40% { transform: scale(1.18); } }
+.demo { max-width: 430px; margin: 0 auto; }
+
 /* ---------- hó és konfetti ---------- */
 
 .snow, .confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }

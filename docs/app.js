@@ -18,6 +18,7 @@ const store = {
 let state = null;
 let tab = 'draw';
 let busy = false;
+let revealing = false; // fut vagy még látszik a húzás animációja
 const openPeople = new Set(); // az adminban lenyitott személyek
 
 // ---------- segédek ----------
@@ -297,11 +298,70 @@ function confetti() {
   setTimeout(() => layer.remove(), 4500);
 }
 
-async function draw(box, button) {
-  button.disabled = true;
-  box.classList.add('shaking');
-  if (!reducedMotion) await new Promise(done => setTimeout(done, 1300));
-  if (await act('kari_draw')) confetti();
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+// A doboz rázkódik, kinyílik, a név betűnként jelenik meg, végül konfetti.
+async function playDraw(card, box, getName, onDone) {
+  const status = h('p', { class: 'muted', role: 'status' }, 'Keverem a neveket…');
+  box.className = 'gift shaking';
+  card.replaceChildren(h('h2', null, 'Vajon kit húzol?'), box, status);
+
+  const [name] = await Promise.all([getName(), sleep(reducedMotion ? 0 : 2600)]);
+  box.className = 'gift open';
+  status.textContent = 'Akit húztál…';
+  const title = h('div', { class: 'reveal-name', 'aria-label': name });
+  card.append(title);
+  await sleep(reducedMotion ? 0 : 800);
+  for (const letter of name) {
+    title.append(h('span', { 'aria-hidden': 'true' }, letter === ' ' ? '\u00a0' : letter));
+    await sleep(reducedMotion ? 0 : 420);
+  }
+  title.classList.add('done');
+  confetti();
+  setTimeout(confetti, 600);
+  card.append(h('button', { class: 'primary big', onclick: onDone }, onDone === showDemo ? '↻ Még egyszer' : '🎁 Mit szeretne?'));
+}
+
+async function draw(card, box) {
+  if (busy) return;
+  busy = true;
+  revealing = true;
+  try {
+    await playDraw(card, box, async () => {
+      state = await rpc('kari_draw', { p_token: store.token });
+      return state.target.name;
+    }, render);
+  } catch (e) {
+    revealing = false;
+    if (e.message === 'SESSION') { store.token = ''; showLogin(); }
+    else { toast(e.message); await refresh(); }
+  } finally {
+    busy = false;
+  }
+}
+
+function drawCard(ready, onDraw) {
+  const box = giftBox(ready ? 'ready' : '');
+  const card = h('section', { class: 'card center' });
+  card.append(
+    h('h2', null, ready ? 'Vajon kit húzol?' : 'A te húzásod'),
+    box,
+    ...(ready
+      ? [h('p', { class: 'muted' }, 'Csak egyszer húzhatsz, és csak te látod, kit.'),
+         h('button', { class: 'primary big', onclick: () => onDraw(card, box) }, '🎅 Húzok!')]
+      : [h('p', { class: 'muted' }, 'A sorsolás még nem indult el. Addig is írd meg a saját kívánságlistádat!')]));
+  return card;
+}
+
+// Kipróbálható példa (…/#demo): nem lép be senki, és semmilyen adatot nem érint.
+function showDemo() {
+  state = null;
+  tabsEl.hidden = true;
+  noticeEl.hidden = true;
+  userEl.replaceChildren();
+  app.replaceChildren(h('div', { class: 'demo' },
+    h('p', { class: 'notice' }, 'Ez csak bemutató egy kitalált névvel, a valódi húzást nem érinti.'),
+    drawCard(true, (card, box) => playDraw(card, box, async () => 'Mikulás', showDemo))));
 }
 
 function targetCard() {
@@ -315,15 +375,7 @@ function targetCard() {
         ? h('ul', { class: 'items' }, target.wishes.map(w => h('li', null, wishBody(w))))
         : empty('🕯️', `${target.name} még nem írt fel semmit. Nézz vissza később!`));
   }
-  const ready = drawStarted && inDraw;
-  const box = giftBox(ready ? 'ready' : '');
-  const button = ready && h('button', { class: 'primary big', onclick: () => draw(box, button) }, '🎅 Húzok!');
-  return h('section', { class: 'card center' },
-    h('h2', null, ready ? 'Vajon kit kaptál?' : 'A te húzásod'),
-    box,
-    ready
-      ? [h('p', { class: 'muted' }, 'Csak egyszer húzhatsz, és csak te látod, kit.'), button]
-      : h('p', { class: 'muted' }, 'A sorsolás még nem indult el. Addig is írd meg a saját kívánságlistádat!'));
+  return drawCard(drawStarted && inDraw, draw);
 }
 
 function babyCard() {
@@ -555,6 +607,7 @@ function renderChrome() {
 
 function render() {
   if (!state) return;
+  revealing = false;
   if (tab === 'admin' && !state.admin) tab = 'draw';
   renderChrome();
 
@@ -568,7 +621,7 @@ const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.ta
 
 // Az admin nyitott oldalán magától megjelenik az új PIN-kérés.
 async function checkRequests() {
-  if (!state?.admin || busy || document.hidden) return;
+  if (!state?.admin || busy || revealing || document.hidden) return;
   const token = store.token;
   let next;
   try {
@@ -608,6 +661,7 @@ function start() {
       h('p', null, 'Írd be a Supabase projekt címét és publishable kulcsát a config.js fájlba.'));
   }
   localStorage.removeItem('kari_code'); // korábbi verzió maradványa
+  if (location.hash === '#demo') return showDemo();
   // Meghívó link: #u=... (a címsorban marad, így könyvjelzőzhető)
   const match = location.hash.match(/^#u=([0-9a-f]+)$/);
   if (match && match[1] !== store.key) {
@@ -627,12 +681,12 @@ function showRetry() {
 
 // ha valaki visszatér az oldalra, frissítünk (gépelés közben nem)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state && tab !== 'mine' && !typing()) refresh();
+  if (!document.hidden && state && tab !== 'mine' && !revealing && !typing()) refresh();
 });
 setInterval(checkRequests, 30000);
 
 // ha a meghívó linket egy már nyitott oldalon nyitják meg
-window.addEventListener('hashchange', () => { if (location.hash.startsWith('#u=')) start(); });
+window.addEventListener('hashchange', () => { if (/^#(u=|demo$)/.test(location.hash)) start(); });
 
 snow();
 start();
