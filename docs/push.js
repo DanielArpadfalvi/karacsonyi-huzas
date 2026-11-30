@@ -1,7 +1,7 @@
 'use strict';
 // Telepítés a kezdőképernyőre és push értesítések. Az app.js segédfüggvényeit használja.
 
-const PUSH_OWNER = 'kari_push_owner'; // melyik ember kérte ezen az eszközön
+const PUSH_OWNER = 'huzas_push_owner'; // melyik ember kérte ezen az eszközön
 let pushState = 'unknown'; // unsupported | ios-install | denied | off | on
 let installPrompt = null;
 let pushBusy = false;
@@ -23,7 +23,7 @@ async function currentSubscription() {
 
 function saveSubscription(sub) {
   const { endpoint, keys } = sub.toJSON();
-  return rpc('kari_push_subscribe', { p_token: store.token, p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth });
+  return rpc('huzas_push_subscribe', { p_token: store.token, p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth });
 }
 
 // Belépés után megnézi, hol tartunk, és ha kell, újra beküldi a feliratkozást.
@@ -55,7 +55,7 @@ async function enablePush() {
       toast('Az értesítés nincs engedélyezve.');
       return;
     }
-    const { key } = await rpc('kari_push_key', {});
+    const { key } = await rpc('huzas_push_key', {});
     if (!key) throw new Error('Az értesítés még nincs beállítva a szerveren.');
     const registration = await navigator.serviceWorker.ready;
     const sub = await registration.pushManager.getSubscription()
@@ -76,7 +76,7 @@ async function disablePush(keepChoice) {
   try {
     if (!pushSupported()) return;
     const sub = Notification.permission === 'granted' && await currentSubscription();
-    if (sub) await rpc('kari_push_unsubscribe', { p_token: store.token, p_endpoint: sub.endpoint });
+    if (sub) await rpc('huzas_push_unsubscribe', { p_token: store.token, p_endpoint: sub.endpoint });
     if (!keepChoice) {
       localStorage.removeItem(PUSH_OWNER);
       if (sub) await sub.unsubscribe();
@@ -88,7 +88,7 @@ async function disablePush(keepChoice) {
 
 async function testPush() {
   try {
-    await rpc('kari_push_test', { p_token: store.token });
+    await rpc('huzas_push_test', { p_token: store.token });
     toast('Elküldtem, pár másodpercen belül meg kell érkeznie.');
   } catch (e) {
     toast(e.message);
@@ -113,7 +113,7 @@ function pushCard() {
 
   switch (pushState) {
     case 'on':
-      return card('Értesítések bekapcsolva', 'Szólunk, ha akit ajándékozol, új kívánságot vesz fel.',
+      return card('Értesítések bekapcsolva', 'Szólunk, ha akit ajándékozol, új kívánságot vesz fel (adminként: ha teendőd van).',
         h('button', { class: 'small', onclick: testPush }, 'Teszt értesítés'),
         h('button', { class: 'small', onclick: async () => { await disablePush(false); await updatePush(); } }, 'Kikapcsolás'),
         install);

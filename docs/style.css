@@ -41,7 +41,7 @@ header {
   gap: 10px;
   min-height: 78px;
   padding: 16px 18px 22px;
-  background: linear-gradient(135deg, var(--green-dark), var(--green) 60%, #1f6a4c);
+  background: linear-gradient(135deg, var(--green-dark), var(--green) 60%, var(--header-end, #1f6a4c));
   color: #fff;
 }
 header h1 { flex: none; margin: 0; font-size: clamp(1.08rem, 5vw, 1.45rem); letter-spacing: .01em; white-space: nowrap; }
@@ -179,7 +179,7 @@ main { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding
 .card.narrow { animation: rise .35s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .columns .card { margin: 0; }
-.card.baby { background: linear-gradient(180deg, var(--gold-soft), var(--card) 150px); border-color: #efdcae; }
+.card.shared { background: linear-gradient(180deg, var(--gold-soft), var(--card) 150px); border-color: #efdcae; }
 .card.alert { border: 2px solid var(--red); background: #fff5f3; }
 .card.narrow { max-width: 410px; margin: 18px auto; padding: 28px 24px; }
 .card.center, .center { text-align: center; }
@@ -197,7 +197,7 @@ main { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding
   background: var(--green-soft);
   font-size: 1.45rem;
 }
-.baby .card-icon { background: #fff; }
+.shared .card-icon { background: #fff; }
 
 .hero { text-align: center; margin-bottom: 18px; }
 .hero h2 { font-size: 1.55rem; }
@@ -489,3 +489,54 @@ p.center { margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- témák ---------- */
+
+body:not([data-theme="karacsony"]) header::after { display: none; }
+body[data-theme="altalanos"] header { padding-bottom: 16px; }
+body[data-theme="szulinap"] {
+  --green: #5b3f9e;
+  --green-dark: #3d2873;
+  --green-soft: #eee8fa;
+  --red: #d2416e;
+  --red-dark: #ad2c55;
+  --bg: #fbf4f8;
+  --header-end: #7a4fc0;
+}
+body[data-theme="szulinap"] header { padding-bottom: 16px; }
+
+/* ---------- nyitóoldal, esemény ---------- */
+
+.card.narrow > button.wide + button.wide { margin-top: 10px; }
+ol.steps { margin: 22px 0 0; padding-left: 22px; color: var(--muted); font-size: .92rem; }
+ol.steps li + li { margin-top: 4px; }
+input.code { text-align: center; font-size: 1.4rem; letter-spacing: .25em; text-transform: uppercase; }
+label.check a { color: var(--green); }
+.legal { margin: 26px 0 0; text-align: center; font-size: .82rem; color: var(--muted); }
+.legal a { color: var(--muted); }
+.notice.demo { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+
+.card.info { padding: 16px 20px; border-left: 5px solid var(--gold); }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.card.info .message { margin: 8px 0 0; white-space: pre-line; }
+.card.info .facts:empty + .message { margin-top: 0; }
+
+.code-box { display: inline-flex; flex-direction: column; margin: 0 0 14px; padding: 10px 18px; border-radius: 14px; background: var(--green-soft); }
+.code-box small { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; }
+.code-box strong { font: 700 1.6rem/1.2 ui-monospace, Consolas, monospace; letter-spacing: .18em; color: var(--green-dark); }
+.card > label { margin-bottom: 10px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+@media (max-width: 520px) { .two { grid-template-columns: 1fr; } }
+.mini { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--gold-soft); color: #7a5a12; font: 600 .7rem/1.6 system-ui, sans-serif; vertical-align: middle; }
+p.error.left { text-align: left; }
+.danger-zone { border-color: #efc9c6; }
+button.link-like { margin-left: auto; border-color: transparent; background: none; box-shadow: none; color: var(--muted); font-weight: 400; }
+button.link-like:hover:not(:disabled) { box-shadow: none; color: var(--red); }
+
+/* ---------- jogi oldalak ---------- */
+
+.doc { max-width: 760px; margin: 0 auto; }
+.doc h2 { margin-top: 26px; font-size: 1.2rem; }
+.doc li + li { margin-top: 4px; }
+.doc table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.doc th, .doc td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }

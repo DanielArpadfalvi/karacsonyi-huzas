@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adatkezelési tájékoztató</title>
+  <meta name="theme-color" content="#17503b">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body data-theme="altalanos">
+  <header><h1>🎁 <span data-app></span></h1></header>
+  <main>
+    <article class="card doc">
+      <h1>Adatkezelési tájékoztató</h1>
+      <p class="muted">Hatályos: <span data-updated></span></p>
+
+      <h2>Ki kezeli az adatokat?</h2>
+      <p>Az adatkezelő az alkalmazás üzemeltetője: <strong data-operator></strong>, elérhetőség: <a data-contact></a>.
+        Az egyes eseményeket a felhasználók (szervezők) hozzák létre; a szervező dönti el, kiket vesz fel a résztvevők közé.</p>
+
+      <h2>Milyen adatokat kezelünk, és miért?</h2>
+      <table>
+        <tr><th>Adat</th><th>Cél</th></tr>
+        <tr><td>Név vagy becenév (amit a szervező vagy te adsz meg)</td><td>a résztvevők felismerése, sorsolás</td></tr>
+        <tr><td>PIN-kód – csak visszafejthetetlen (bcrypt) lenyomatként</td><td>belépés</td></tr>
+        <tr><td>Kívánságlista: megnevezés, link, megjegyzés, nem kötelező kép</td><td>hogy az ajándékozód tudja, mit szeretnél</td></tr>
+        <tr><td>A sorsolás eredménye, a közös listákon tett választások, a „beszereztem” pipák</td><td>a húzás és az ajándékozás működése</td></tr>
+        <tr><td>Bejelentések (a bejelentett tétel és az indok)</td><td>nem helyénvaló tartalom kezelése</td></tr>
+        <tr><td>Értesítési feliratkozás (a böngésző által adott cím és titkosítási kulcs), ha bekapcsolod</td><td>push értesítés küldése</td></tr>
+        <tr><td>Új esemény létrehozásakor az IP cím egyirányú lenyomata, 24 órán át</td><td>visszaélések (tömeges eseménylétrehozás) megelőzése</td></tr>
+      </table>
+      <p>Nem kérünk e-mail címet, telefonszámot vagy valódi nevet. Nem használunk hirdetéseket, analitikát vagy követő sütiket, és semmilyen adatot nem adunk el.
+        A böngésződ helyi tárolójában (localStorage) csak a belépéshez szükséges azonosító és munkamenet-kód tárolódik.</p>
+
+      <h2>Ki láthatja?</h2>
+      <ul>
+        <li>A kívánságlistádat csak az látja, aki téged húzott (és a sorsolás előtt senki más, kivéve az esemény adminjait, ha bejelentés érkezik).</li>
+        <li>Hogy ki kit húzott, azt senki nem látja – az adminok sem. Mindenki csak a saját eredményét.</li>
+        <li>A „beszereztem” pipák csak annak látszanak, aki tette őket.</li>
+        <li>A közös listákon azt, hogy ki mit választott, nem mutatjuk meg; csak a választások száma látszik.</li>
+        <li>A bejelentő nevét az admin nem látja.</li>
+      </ul>
+
+      <h2>Jogalap</h2>
+      <p>Az adatkezelés a szolgáltatás nyújtásához szükséges (GDPR 6. cikk (1) b) pont). Ha a szervező vesz fel téged, a neved kezelése a szervező és a résztvevők jogos érdekén alapul (6. cikk (1) f) pont); ezt bármikor kifogásolhatod, és törölheted a fiókodat.
+        A push értesítés és a kép feltöltése önkéntes, a hozzájárulásodon alapul, és bármikor kikapcsolható vagy törölhető.</p>
+
+      <h2>Meddig őrizzük?</h2>
+      <ul>
+        <li>Amíg az eseményt vagy a fiókodat nem törlöd – az alkalmazásban bármikor megteheted (Saját listám → Fiókom → Fiók törlése; az admin az egész eseményt törölheti).</li>
+        <li>Ha egy eseményt 13 hónapig senki nem használ, minden adatával együtt automatikusan töröljük.</li>
+        <li>Lejárt belépési munkamenetek: legfeljebb 60 nap.</li>
+      </ul>
+
+      <h2>Adatfeldolgozók</h2>
+      <ul>
+        <li>Supabase Inc. – adatbázis és szerver (az üzemeltető által választott, lehetőleg EU-s régióban).</li>
+        <li>A weboldal tárhelyszolgáltatója – a kiszolgáláshoz szükséges technikai naplók (pl. IP cím) a szolgáltató saját szabályai szerint.</li>
+        <li>Push értesítéskor a böngésződ értesítési szolgáltatása (pl. Google, Mozilla, Apple, Microsoft) – csak titkosított, nevet és tárgyat nem tartalmazó üzenetet kap.</li>
+      </ul>
+
+      <h2>Gyermekek</h2>
+      <p>Az alkalmazás nem gyermekeknek szól. 16 év alatti résztvevőt a szülő vagy gondviselő hozzájárulásával és felügyeletével vegyen fel a szervező.</p>
+
+      <h2>Jogaid</h2>
+      <p>Kérhetsz tájékoztatást, helyesbítést, törlést, az adatkezelés korlátozását, az adataid kiadását, és tiltakozhatsz az adatkezelés ellen. A legtöbbet magad is megteheted az alkalmazásban; egyébként írj: <a data-contact></a>.
+        Panaszt a Nemzeti Adatvédelmi és Információszabadság Hatóságnál (NAIH, naih.hu) tehetsz, vagy bírósághoz fordulhatsz.</p>
+
+      <h2>Biztonság</h2>
+      <p>Az adatbázis táblái kívülről közvetlenül nem érhetők el, minden művelet jogosultság-ellenőrzésen megy át. A kapcsolat titkosított (HTTPS). Hibás PIN-kódok után a belépés átmenetileg zárolódik.</p>
+
+      <p><a href="./">← Vissza az alkalmazáshoz</a></p>
+    </article>
+  </main>
+  <script src="config.js?v=1"></script>
+  <script src="legal.js?v=1"></script>
+</body>
+</html>

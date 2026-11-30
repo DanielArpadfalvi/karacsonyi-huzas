@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/themeColor</item>
+        <item name="android:statusBarColor">@color/themeColor</item>
+    </style>
+    <!-- az indító képernyő átlátszó, a TWA saját nyitóképet mutat -->
+    <style name="LauncherTheme" parent="android:Theme.Translucent.NoTitleBar" />
+</resources>

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "hu.ajandekhuzo.app",
+      "sha256_cert_fingerprints": [
+        "IDE_JON_A_PLAY_CONSOLE_ALKALMAZAS_ALAIRO_KULCSANAK_SHA256_UJJLENYOMATA"
+      ]
+    }
+  }
+]

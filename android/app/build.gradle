@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+def twa = new Properties()
+file('../twa.properties').withReader('UTF-8') { twa.load(it) }
+def launchUrl = "https://${twa.host}${twa.startPath}"
+
+// A feltöltési kulcs adatai: android/keystore.properties (nincs a gitben, lásd ANDROID.md)
+def keystoreFile = file('../keystore.properties')
+def keystore = new Properties()
+if (keystoreFile.exists()) keystoreFile.withReader('UTF-8') { keystore.load(it) }
+
+android {
+    namespace 'hu.ajandekhuzo.twa'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId twa.applicationId
+        minSdk 24
+        targetSdk 36   // Google Play: új appoknál 2026. augusztus 31-től kötelező
+        versionCode twa.versionCode as int
+        versionName twa.versionName
+
+        resValue 'string', 'appName', twa.appName
+        resValue 'string', 'launchUrl', launchUrl
+        resValue 'string', 'hostName', twa.host
+        resValue 'color', 'themeColor', twa.themeColor
+        resValue 'color', 'backgroundColor', twa.backgroundColor
+        // Digital Asset Links: az app ezt a weboldalt kezeli teljes képernyőn
+        resValue 'string', 'assetStatements',
+            "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://${twa.host}\\\"}}]"
+        manifestPlaceholders = [hostName: twa.host]
+    }
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            upload {
+                storeFile file(keystore.storeFile)
+                storePassword keystore.storePassword
+                keyAlias keystore.keyAlias
+                keyPassword keystore.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (keystoreFile.exists()) signingConfig signingConfigs.upload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}

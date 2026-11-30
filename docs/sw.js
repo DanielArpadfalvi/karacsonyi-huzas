@@ -5,9 +5,9 @@ self.addEventListener('activate', event => event.waitUntil(self.clients.claim())
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data.json(); } catch { /* üres vagy hibás üzenet */ }
-  event.waitUntil(self.registration.showNotification(data.title || 'Karácsonyi húzás', {
+  event.waitUntil(self.registration.showNotification(data.title || 'Ajándékhúzó', {
     body: data.body || '',
-    tag: data.tag || 'kari',
+    tag: data.tag || 'huzas',
     renotify: true,
     icon: 'icon-192.png'
   }));

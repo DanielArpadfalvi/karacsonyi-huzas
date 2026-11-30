@@ -1,13 +1,16 @@
 {
-  "name": "Karácsonyi húzás",
-  "short_name": "Húzás",
+  "name": "Ajándékhúzó",
+  "short_name": "Ajándékhúzó",
+  "description": "Titkos ajándékhúzás kívánságlistákkal.",
   "lang": "hu",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#f7f1e7",
   "theme_color": "#17503b",
+  "categories": ["lifestyle", "social"],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
