@@ -586,11 +586,11 @@ function babyView(baby, onClaim) {
             w.mine ? `Rajtad kívül még ${w.others} ember választotta.` : `Eddig ${w.others} ember választotta.`),
           h('div', { class: 'row actions' },
             w.mine
-              ? [h('span', { class: 'badge' }, '✓ Te veszed'),
+              ? [h('span', { class: 'badge' }, '✓ Te ajándékozod'),
                  h('button', { class: 'small', onclick: () => onClaim(w.id, false) }, 'Mégsem')]
               : w.claimed
                 ? h('span', { class: 'badge grey' }, 'Már valaki választotta')
-                : h('button', { class: 'small primary', disabled: full, onclick: () => onClaim(w.id, true) }, 'Ezt veszem'))))));
+                : h('button', { class: 'small primary', disabled: full, onclick: () => onClaim(w.id, true) }, 'Ezt ajándékozom'))))));
 }
 
 function babyCard() {
