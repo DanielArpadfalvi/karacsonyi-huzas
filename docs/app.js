@@ -486,9 +486,9 @@ const demoData = () => ({
   target: {
     name: 'Mikulás',
     wishes: [
-      { title: 'Meleg gyapjúzokni', note: '42-es, lehetőleg piros' },
-      { title: 'Társasjáték', note: '2–4 fős, nem túl hosszú', url: 'https://example.com/tarsasjatek' },
-      { title: 'Forró csoki válogatás', isNew: true }
+      { id: 101, title: 'Meleg gyapjúzokni', note: '42-es, lehetőleg piros', bought: true },
+      { id: 102, title: 'Társasjáték', note: '2–4 fős, nem túl hosszú', url: 'https://example.com/tarsasjatek' },
+      { id: 103, title: 'Forró csoki válogatás', isNew: true }
     ]
   },
   baby: {
@@ -530,27 +530,44 @@ function showDemoResult(data = demoData()) {
     data.baby.myCount = data.baby.wishes.filter(w => w.mine).length;
     showDemoResult(data);
   };
+  const bought = (id, on) => {
+    data.target.wishes.find(w => w.id === id).bought = on;
+    showDemoResult(data);
+  };
   demoPage('Bemutató kitalált adatokkal: ezt látja valaki a húzás után. A gombok kipróbálhatók, semmi nem mentődik el.',
-    h('div', { class: 'columns' }, targetView(data.target), babyView(data.baby, claim)),
+    h('div', { class: 'columns' }, targetView(data.target, bought), babyView(data.baby, claim)),
     h('p', { class: 'center' }, h('button', { class: 'small', onclick: () => { history.replaceState(null, '', '#demo'); showDemo(); } }, '↻ Animáció megnézése')));
 }
 
-function targetView(target) {
+function targetView(target, onBought) {
+  const done = target.wishes.filter(w => w.bought).length;
   return h('section', { class: 'card' },
     h('div', { class: 'banner' },
       avatar(target.name, 'large'),
       h('div', null, h('small', null, 'Te ajándékozod'), h('h2', null, target.name))),
+    target.wishes.length > 0 && h('p', { class: 'muted bought-summary' },
+      done ? `Beszerezve: ${done} / ${target.wishes.length}` : 'Pipáld ki, amit már beszereztél. Ezt csak te látod.'),
     target.wishes.length
       ? h('ul', { class: 'items' }, target.wishes.map(w => {
           const isNew = w.isNew || freshWishes.has(w.id);
-          return h('li', { class: isNew ? 'new' : '' }, isNew && h('span', { class: 'badge new' }, 'ÚJ'), wishBody(w));
+          return h('li', { class: [isNew && 'new', w.bought && 'bought'].filter(Boolean).join(' ') },
+            isNew && h('span', { class: 'badge new' }, 'ÚJ'),
+            wishBody(w),
+            h('div', { class: 'row actions' },
+              h('button', {
+                class: w.bought ? 'small check on' : 'small check',
+                'aria-pressed': String(Boolean(w.bought)),
+                onclick: () => onBought(w.id, !w.bought)
+              }, w.bought ? '✓ Beszereztem' : '☐ Beszereztem')));
         }))
       : empty('🕯️', `${target.name} még nem írt fel semmit. Nézz vissza később!`));
 }
 
 function targetCard() {
   const { target, drawStarted, inDraw } = state;
-  return target ? targetView(target) : drawCard(drawStarted && inDraw, draw);
+  return target
+    ? targetView(target, (id, on) => act('kari_bought', { p_wish: id, p_bought: on }))
+    : drawCard(drawStarted && inDraw, draw);
 }
 
 function babyView(baby, onClaim) {

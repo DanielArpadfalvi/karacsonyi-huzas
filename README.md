@@ -7,7 +7,7 @@ Családi ajándékhúzó webapp: statikus oldal (`docs/`, GitHub Pages) + Supaba
 - Belépés: az első alkalommal a saját meghívó linkkel, ott PIN-kódot ad meg. Utána a főoldalon név + PIN is elég.
   A nevek listája a főoldalon bárkinek látszik, aki ismeri a címet; a hibás PIN-ek zárolnak.
 - Az admin veszi fel az embereket, állítja be a csoportokat (egy csoport tagjai nem húzhatják egymást), majd elindítja a sorsolást.
-- Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját.
+- Mindenki egyszer „húz”, és látja a kihúzott ember kívánságlistáját; kipipálhatja, mit szerzett már be (ezt csak ő látja).
 - Ha a kihúzott ember új kívánságot vesz fel, az ajándékozója jelzést kap az appban.
 - Telepíthető a telefon kezdőképernyőjére; kérésre push értesítést küld (iPhone-on csak telepítve, iOS 16.4-től).
 - Kívánsághoz kép is feltölthető (a böngésző lekicsinyíti, az adatbázisban tárolódik).

@@ -78,6 +78,14 @@ create table if not exists karacsony.wish_images (
 );
 alter table karacsony.wish_images enable row level security;
 
+-- Az ajándékozó saját pipái a kihúzott ember listáján (a lista gazdája nem látja)
+create table if not exists karacsony.bought (
+  giver_id bigint not null references karacsony.people(id) on delete cascade,
+  wish_id  bigint not null references karacsony.wishes(id) on delete cascade,
+  primary key (giver_id, wish_id)
+);
+alter table karacsony.bought enable row level security;
+
 -- A baba listájának foglalásai
 create table if not exists karacsony.claims (
   wish_id  bigint not null references karacsony.wishes(id) on delete cascade,
@@ -193,6 +201,7 @@ begin
       select jsonb_build_object('name', p.name, 'wishes', (
                select coalesce(jsonb_agg(jsonb_build_object(
                         'id', w.id, 'title', w.title, 'url', w.url, 'note', w.note, 'image', image_version(w.id),
+                        'bought', exists (select 1 from bought b where b.giver_id = me.id and b.wish_id = w.id),
                         'isNew', w.id > coalesce(mine.seen_wish_id, 0)) order by w.id), '[]'::jsonb)
                  from wishes w where w.owner_id = p.id))
         from people p where p.id = mine.receiver_id));
@@ -450,6 +459,24 @@ begin
               where a.giver_id = me.id and a.receiver_id = o.id and a.revealed_at is not null))));
 end $$;
 
+-- Az ajándékozó kipipálja, mit szerzett már be a kihúzott ember listájáról.
+create or replace function public.kari_bought(p_token text, p_wish bigint, p_bought boolean) returns jsonb
+language plpgsql security definer set search_path = karacsony, public, extensions as $$
+declare me people;
+begin
+  me := auth(p_token);
+  if not exists (select 1 from wishes w join assignments a on a.receiver_id = w.owner_id
+                  where w.id = p_wish and a.giver_id = me.id and a.revealed_at is not null) then
+    raise exception 'Ez a tétel már nem létezik.';
+  end if;
+  if p_bought then
+    insert into bought (giver_id, wish_id) values (me.id, p_wish) on conflict do nothing;
+  else
+    delete from bought where giver_id = me.id and wish_id = p_wish;
+  end if;
+  return state(me);
+end $$;
+
 -- A baba listája: egy ember legfeljebb kettőt választhat; egy tételt egy ember,
 -- kivéve ha az admin többek számára is megnyitotta.
 create or replace function public.kari_claim(p_token text, p_wish bigint, p_claim boolean) returns jsonb
@@ -627,6 +654,7 @@ language plpgsql security definer set search_path = karacsony, public, extension
 declare me people;
 begin
   me := require_admin(p_token);
+  delete from bought where true;  -- új sorsolás, új ajándékozók
   delete from assignments where true;
   update settings set draw_at = null where true;
   return state(me);
@@ -645,6 +673,7 @@ grant execute on function
   public.kari_seen(text, bigint),
   public.kari_save_wish(text, bigint, boolean, text, text, text, boolean, text),
   public.kari_image(text, bigint),
+  public.kari_bought(text, bigint, boolean),
   public.kari_delete_wish(text, bigint),
   public.kari_claim(text, bigint, boolean),
   public.kari_admin_save_person(text, bigint, text, bigint, boolean),
